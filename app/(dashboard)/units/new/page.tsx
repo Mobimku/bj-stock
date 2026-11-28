@@ -15,9 +15,9 @@ export default async function NewUnitPage() {
         Kembali ke daftar
       </Link>
       <div className="mt-5 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:p-8">
-        <p className="text-xs font-bold uppercase tracking-[0.2em] text-amber-700">Stock masuk</p>
+        <p className="text-xs font-bold uppercase tracking-[0.2em] text-amber-700">Input unit</p>
         <h1 className="mt-2 text-3xl font-black tracking-tight">Tambah unit baru</h1>
-        <p className="mb-8 mt-2 text-stone-600">ID dan QR dibuat otomatis setelah data tersimpan.</p>
+        <p className="mb-8 mt-2 text-stone-600">Pilih Stok untuk unit milik BJ, atau Reseller untuk katalog mitra tanpa modal dan Finance. ID otomatis setelah data tersimpan.</p>
         <UnitForm defaultDate={new Date().toISOString().slice(0, 10)} />
       </div>
     </main>

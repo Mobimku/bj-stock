@@ -1,0 +1,136 @@
+{
+  "schema_version": 1,
+  "source_code": "optimus-admin",
+  "generated_from": "2026-08-31T11:43:22.236600+00:00",
+  "pagination": {
+    "page": 2,
+    "count": 8,
+    "has_next_page": false
+  },
+  "product_count": 8,
+  "products": [
+    {
+      "source_product_id": "37718052137809056",
+      "retailer_id": "OC3302",
+      "name": "OC3302 Lenovo V14 IIL",
+      "description": "Spek singkat :\n\n- Processor Intel Core i3-1005G1 1.20GHz (4CPUs)\n- Ram 4GB\n- Storage 256GB\n- VGA Intel UHD Graphics\n- Layar 14in\n- Baterai OK\n\nUnit + Charger",
+      "currency": "IDR",
+      "list_price_idr": 3100000,
+      "sale_price_idr": 2900000,
+      "effective_price_idr": 2900000,
+      "availability": "in stock",
+      "is_hidden": false,
+      "photo_count": 4,
+      "image_sha256_prefixes": []
+    },
+    {
+      "source_product_id": "27870152309274616",
+      "retailer_id": "OC3307",
+      "name": "OC3307 Lenovo IdeaPad Slim 1 14ADA7",
+      "description": "Spek singkat :\n\n- Processor Ryzen 3 3250U (4CPUs) 2.6GHz\n- Ram 8GB\n- Storage 256GB\n- VGA Radeon Graphics\n- Layar 14in\n- Baterai OK\n\nUnit + Charger",
+      "currency": "IDR",
+      "list_price_idr": 3650000,
+      "sale_price_idr": null,
+      "effective_price_idr": 3650000,
+      "availability": "in stock",
+      "is_hidden": false,
+      "photo_count": 4,
+      "image_sha256_prefixes": []
+    },
+    {
+      "source_product_id": "37636886955926600",
+      "retailer_id": "OC3351",
+      "name": "OC3351 MSI Modern 14 A10RB",
+      "description": "Spek singkat :\n\n- Processor Intel Core i5-10210U 2.1GHz (8CPUs)\n- Ram 8GB\n- Storage 512GB\n- VGA Intel UHD + Nvdia MX250 2GB\n- Layar 14in\n- Baterai Normal\n\nUnit + Charger",
+      "currency": "IDR",
+      "list_price_idr": 5200000,
+      "sale_price_idr": null,
+      "effective_price_idr": 5200000,
+      "availability": "in stock",
+      "is_hidden": false,
+      "photo_count": 4,
+      "image_sha256_prefixes": []
+    },
+    {
+      "source_product_id": "28559534557070274",
+      "retailer_id": "OC34290",
+      "name": "OC34290 ASUS E410M",
+      "description": "Keyboard backlit + Numpad\n\nSpek singkat :\n\n- Processor Intel N4020 1.10GHz (2CPUs)\n- Ram 4GB\n- Storage SSD 512GB\n- VGA Intel UHD Graphics\n- Layar 14in\n- Baterai Normal\n\nUnit + Charger",
+      "currency": "IDR",
+      "list_price_idr": 2700000,
+      "sale_price_idr": null,
+      "effective_price_idr": 2700000,
+      "availability": "in stock",
+      "is_hidden": false,
+      "photo_count": 4,
+      "image_sha256_prefixes": []
+    },
+    {
+      "source_product_id": "38205686075697135",
+      "retailer_id": null,
+      "name": "OC3354 TOSHIBA PORTAGE X20W-E TOUCHSCREEN 360",
+      "description": "Spek singkat :\n\n- Processor Intel Core i5-8250U 4CPUs\n- Ram 8GB\n- Storage 256GB\n- VGA Intel UHD Graphics 620\n- Layar 12.5in Touch 360\n- Baterai\n\nUnit + Charger",
+      "currency": "IDR",
+      "list_price_idr": 3800000,
+      "sale_price_idr": 3600000,
+      "effective_price_idr": 3600000,
+      "availability": "in stock",
+      "is_hidden": false,
+      "photo_count": 5,
+      "image_sha256_prefixes": []
+    },
+    {
+      "source_product_id": "38037789172478640",
+      "retailer_id": null,
+      "name": "HP Elitebook 840 G6",
+      "description": "Spek singkat :\n\n- Processor Intel Core i5-8350U 1.90GHz (8CPUs)\n- Ram 8GB\n- Storage SSD 256GB\n- VGA Intel UHD Graphics 620\n- Layar 14in FHD Touchscreen\n- Baterai OK\n\nUnit + Charger",
+      "currency": "IDR",
+      "list_price_idr": 3950000,
+      "sale_price_idr": null,
+      "effective_price_idr": 3950000,
+      "availability": "in stock",
+      "is_hidden": false,
+      "photo_count": 5,
+      "image_sha256_prefixes": []
+    },
+    {
+      "source_product_id": "28624396413810773",
+      "retailer_id": null,
+      "name": "OC3417 Acer Aspire 3 A315-24P",
+      "description": "Like new mulus, laptop 2023.\n\nSpek singkat :\n\n- Processor Ryzen 5 7520U 2.8GHz (8CPUs)\n- Ram 8GB DDR5\n- Storage SSD 512GB\n- VGA Radeon Graphics\n- Layar 15.6in FHD\n- Baterai Normal\n\nUnit + Charger",
+      "currency": "IDR",
+      "list_price_idr": 6500000,
+      "sale_price_idr": null,
+      "effective_price_idr": 6500000,
+      "availability": "in stock",
+      "is_hidden": false,
+      "photo_count": 4,
+      "image_sha256_prefixes": []
+    },
+    {
+      "source_product_id": "37186447844335667",
+      "retailer_id": null,
+      "name": "OC3319 HP 240 G7",
+      "description": "Spek singkat :\n\n- Processor Intel Core i5-1035G1 1.2GHz (8CPUs)\n- Ram 8GB\n- Storage SSD 512GB\n- VGA Intel UHD Graphics\n- Layar 14in\n- Baterai OK\n\nUnit + Charger",
+      "currency": "IDR",
+      "list_price_idr": 4000000,
+      "sale_price_idr": null,
+      "effective_price_idr": 4000000,
+      "availability": "in stock",
+      "is_hidden": false,
+      "photo_count": 4,
+      "image_sha256_prefixes": []
+    }
+  ],
+  "snapshot_invariants": {
+    "page_counts": [
+      10,
+      8
+    ],
+    "product_count": 18,
+    "promo_items": 3,
+    "missing_retailer_id": 4,
+    "min_effective_price_idr": 1550000,
+    "max_effective_price_idr": 6500000
+  }
+}

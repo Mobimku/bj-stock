@@ -3,40 +3,30 @@ import Link from "next/link";
 import { z } from "zod";
 import { formatCurrency, formatDate } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
+import { buildUnitListRows, unitListSchema, unitStatuses, unitStatusSchema } from "@/lib/validation/unit";
 
-const statuses = ["Masuk", "QC", "Ready", "Listed", "Terjual", "Selesai"] as const;
+const statuses = unitStatuses;
 const sorts = ["newest", "oldest", "price_asc", "price_desc", "az"] as const;
 const views = ["card", "list"] as const;
 const filterSchema = z.object({
   brand: z.string().trim().max(50).optional().catch(undefined),
-  status: z.enum(statuses).optional().catch(undefined),
+  status: unitStatusSchema.optional().catch(undefined),
   sort: z.enum(sorts).catch("newest"),
   view: z.enum(views).catch("card"),
 });
-const unitListSchema = z.array(
-  z.object({
-    id_unit: z.string(),
-    brand: z.string(),
-    model: z.string().nullable(),
-    status: z.enum(statuses),
-    total_modal: z.union([z.number(), z.string()]),
-    harga_listing: z.union([z.number(), z.string()]).nullable(),
-    foto_url: z.array(z.url()).nullable(),
-    tanggal_masuk: z.string(),
-    created_at: z.string(),
-  }),
-);
 const brandListSchema = z.array(z.object({ brand: z.string() }));
 type Filters = z.infer<typeof filterSchema>;
-type Unit = z.infer<typeof unitListSchema>[number];
+type Unit = ReturnType<typeof buildUnitListRows>[number];
 
 const statusColor: Record<(typeof statuses)[number], string> = {
   Masuk: "bg-sky-100 text-sky-800",
   QC: "bg-violet-100 text-violet-800",
   Ready: "bg-emerald-100 text-emerald-800",
   Listed: "bg-amber-100 text-amber-800",
+  Dipesan: "bg-orange-100 text-orange-800",
   Terjual: "bg-stone-800 text-white",
   Selesai: "bg-stone-200 text-stone-600",
+  Delisted: "bg-red-100 text-red-800",
 };
 
 function viewHref(filters: Filters, view: (typeof views)[number]) {
@@ -50,7 +40,7 @@ function viewHref(filters: Filters, view: (typeof views)[number]) {
 }
 
 function UnitPhoto({ unit, compact = false }: { readonly unit: Unit; readonly compact?: boolean }) {
-  const photo = unit.foto_url?.[0];
+  const photo = unit.selected_photo_url;
   return (
     <div
       className={
@@ -73,7 +63,7 @@ function UnitPhoto({ unit, compact = false }: { readonly unit: Unit; readonly co
             <rect height="12" rx="1.5" width="18" x="3" y="4" />
             <path d="M2 18h20l-1.5 2h-17z" />
           </svg>
-          <span>Foto belum tersedia</span>
+          <span>{unit.photo_remediation_required ? "Foto perlu diperbaiki" : "Foto belum tersedia"}</span>
         </div>
       )}
     </div>
@@ -91,7 +81,7 @@ function UnitMoney({ unit }: { readonly unit: Unit }) {
       </div>
       <div>
         <p className="text-xs font-bold uppercase text-stone-600">Total Modal</p>
-        <p className="mt-1 font-mono text-sm font-bold text-stone-700">{formatCurrency(unit.total_modal)}</p>
+        <p className="mt-1 font-mono text-sm font-bold text-stone-700">{unit.total_modal === null ? "—" : formatCurrency(unit.total_modal)}</p>
       </div>
     </>
   );
@@ -109,7 +99,7 @@ export default async function UnitsPage({ searchParams }: { readonly searchParam
   const { data: authData } = await supabase.auth.getUser();
   let query = supabase
     .from("units")
-    .select("id_unit, brand, model, status, total_modal, harga_listing, foto_url, tanggal_masuk, created_at");
+    .select("id_unit, jenis_unit, brand, model, status, total_modal, harga_listing, tanggal_masuk, created_at");
 
   if (filters.brand) query = query.eq("brand", filters.brand);
   if (filters.status) query = query.eq("status", filters.status);
@@ -133,11 +123,19 @@ export default async function UnitsPage({ searchParams }: { readonly searchParam
       return filters.sort;
   }
 
-  const [{ data, error }, brandResult] = await Promise.all([
+  const [{ data, error }, brandResult, photoResult] = await Promise.all([
     query,
     supabase.from("units").select("brand").order("brand"),
+    supabase.from("unit_photo_sets").select("id_unit, is_selected, unit_photos(position, public_url)").eq("is_selected", true).eq("unit_photos.position", 1),
   ]);
-  const units = unitListSchema.safeParse(data);
+  const selectedPhotos = z.array(z.object({
+    id_unit: z.string(),
+    is_selected: z.literal(true),
+    unit_photos: z.array(z.object({ position: z.literal(1), public_url: z.url() })).max(1),
+  })).safeParse(photoResult.data);
+  const units = !error && selectedPhotos.success
+    ? unitListSchema.safeParse(buildUnitListRows(data, selectedPhotos.data.flatMap((set) => set.unit_photos.map((photo) => ({ ...photo, id_unit: set.id_unit, is_selected: set.is_selected })))))
+    : unitListSchema.safeParse(null);
   const brandRows = brandListSchema.safeParse(brandResult.data);
   const brands = brandRows.success ? [...new Set(brandRows.data.map((row) => row.brand))] : [];
   const viewClass = "flex min-h-11 items-center justify-center rounded-lg px-3 py-2 text-sm font-bold active:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700";
@@ -210,7 +208,7 @@ export default async function UnitsPage({ searchParams }: { readonly searchParam
               <div className="p-5">
                 <div className="flex items-start justify-between gap-4"><div className="min-w-0"><p className="font-mono text-xs font-bold text-stone-500">{unit.id_unit}</p><h2 className="mt-2 break-words text-xl font-black leading-7 group-hover:text-amber-800">{unit.brand} {unit.model}</h2></div><span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-bold ${statusColor[unit.status]}`}>{unit.status}</span></div>
                 <div className="mt-6 grid grid-cols-2 gap-4 border-t border-stone-100 pt-4"><UnitMoney unit={unit} /></div>
-                <p className="mt-4 text-right text-sm text-stone-500">Masuk {formatDate(unit.tanggal_masuk)}</p>
+                <p className="mt-4 text-right text-sm text-stone-500">Tanggal masuk: {formatDate(unit.tanggal_masuk)}</p>
               </div>
             </Link>
           ))}
@@ -222,7 +220,7 @@ export default async function UnitsPage({ searchParams }: { readonly searchParam
             <li key={unit.id_unit}>
               <Link className="group grid grid-cols-[72px_minmax(0,1fr)] gap-3 p-3 hover:bg-amber-50/50 active:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-amber-700 sm:grid-cols-[96px_minmax(0,1fr)_minmax(240px,auto)] sm:items-center sm:p-4" href={`/units/${unit.id_unit}`}>
                 <UnitPhoto compact unit={unit} />
-                <div className="min-w-0"><div className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0"><p className="font-mono text-xs font-bold text-stone-500">{unit.id_unit}</p><h2 className="break-words font-black group-hover:text-amber-800">{unit.brand} {unit.model}</h2></div><span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-bold ${statusColor[unit.status]}`}>{unit.status}</span></div><p className="mt-2 text-sm text-stone-500">Masuk {formatDate(unit.tanggal_masuk)}</p></div>
+                <div className="min-w-0"><div className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0"><p className="font-mono text-xs font-bold text-stone-500">{unit.id_unit}</p><h2 className="break-words font-black group-hover:text-amber-800">{unit.brand} {unit.model}</h2></div><span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-bold ${statusColor[unit.status]}`}>{unit.status}</span></div><p className="mt-2 text-sm text-stone-500">Tanggal masuk: {formatDate(unit.tanggal_masuk)}</p></div>
                 <div className="col-span-2 grid grid-cols-2 gap-3 border-t border-stone-100 pt-3 sm:col-span-1 sm:border-0 sm:pt-0"><UnitMoney unit={unit} /></div>
               </Link>
             </li>

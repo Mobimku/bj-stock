@@ -3,9 +3,10 @@ import { z } from "zod";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { formatDate, todayInJakarta } from "@/lib/format";
+import { unitStatuses, unitStatusSchema } from "@/lib/validation/unit";
 
 const summarySchema = z.array(z.object({
-  status: z.string(),
+  status: unitStatusSchema,
   jumlah: z.number(),
 }));
 const servicesSchema = z.array(z.object({
@@ -24,13 +25,15 @@ const warrantySchema = z.array(z.object({
   sisa_hari: z.number(),
 }));
 
-const STATUS_COLORS: Record<string, string> = {
+const STATUS_COLORS: Record<(typeof unitStatuses)[number], string> = {
   Masuk: "bg-slate-100 text-slate-700",
   QC: "bg-amber-100 text-amber-800",
   Ready: "bg-emerald-100 text-emerald-700",
   Listed: "bg-blue-100 text-blue-700",
+  Dipesan: "bg-orange-100 text-orange-700",
   Terjual: "bg-violet-100 text-violet-700",
   Selesai: "bg-stone-100 text-stone-600",
+  Delisted: "bg-red-100 text-red-700",
 };
 
 export default async function DashboardPage() {

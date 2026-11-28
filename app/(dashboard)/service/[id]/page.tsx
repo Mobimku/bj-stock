@@ -6,8 +6,9 @@ import { createClient } from "@/lib/supabase/server";
 import { StatusForm } from "./status-form";
 import { ServicePartForm } from "./part-form";
 import { CancelServiceButton } from "@/components/service/cancel-service-button";
+import { serviceReadStatuses, serviceWorkflowStatuses } from "@/lib/validation/service";
 
-const statuses = ["Diterima", "Diagnosa", "Dikerjakan", "Selesai", "Diambil"] as const;
+const statuses = serviceReadStatuses;
 const orderSchema = z.object({
   id_servis: z.string(),
   id_unit: z.string().nullable(),
@@ -63,7 +64,8 @@ export default async function ServiceDetailPage({ params }: { params: Promise<{ 
   const parts = partsSchema.safeParse(partsResult.data);
   if (!customer.success || !logs.success || !parts.success) return <LoadError />;
   const role = String(authResult.data.user?.app_metadata.role ?? "");
-  const currentIndex = statuses.indexOf(order.data.status);
+  const isCancelled = order.data.status === "Dibatalkan";
+  const currentIndex = serviceWorkflowStatuses.indexOf(order.data.status as (typeof serviceWorkflowStatuses)[number]);
   const warrantyEnd = order.data.tanggal_diambil
     ? addDays(order.data.tanggal_diambil, order.data.garansi_servis_hari)
     : null;
@@ -81,18 +83,18 @@ export default async function ServiceDetailPage({ params }: { params: Promise<{ 
                 <p className="mt-3 text-white/75">{order.data.jenis_servis} · {customer.data.nama}</p>
               </div>
               <div className="flex items-center gap-2">
-                {role === "owner" && order.data.status !== "Diambil" && <CancelServiceButton idServis={order.data.id_servis} />}
+                {role === "owner" && !["Diambil", "Dibatalkan"].includes(order.data.status) && <CancelServiceButton hasPartLogs={logs.data.length > 0} idServis={order.data.id_servis} />}
                 <span className="rounded-full bg-white px-3 py-1 text-sm font-black text-[#147522]">{order.data.status}</span>
               </div>
             </div>
-            <div className="mt-7 grid grid-cols-5 gap-2 border-t border-white/25 pt-6">
-              {statuses.map((status, index) => (
+            {isCancelled ? <p className="mt-7 rounded-xl bg-red-950/30 p-4 font-bold">Service ini dibatalkan dan tidak memiliki tahap workflow aktif.</p> : <div className="mt-7 grid grid-cols-5 gap-2 border-t border-white/25 pt-6">
+              {serviceWorkflowStatuses.map((status, index) => (
                 <div className="text-center" key={status}>
                   <div className={`mx-auto size-3 rounded-full ${index <= currentIndex ? "bg-[#ffdc50]" : "bg-white/30"}`} />
                   <p className="mt-2 hidden text-xs font-bold sm:block">{status}</p>
                 </div>
               ))}
-            </div>
+            </div>}
           </section>
 
           <section className="grid gap-5 rounded-2xl border border-[#dde5de] bg-white p-6 sm:grid-cols-2">
@@ -106,9 +108,9 @@ export default async function ServiceDetailPage({ params }: { params: Promise<{ 
             <Detail label="Klaim garansi" value={order.data.id_klaim ? "Terhubung" : "Bukan klaim"} href={order.data.id_unit && order.data.id_klaim ? `/warranty?unit=${order.data.id_unit}` : undefined} />
           </section>
 
-          <StatusForm id={order.data.id_servis} status={order.data.status} role={role} defaultEstimatedCompletion={order.data.estimasi_selesai ?? ""} />
+          {!isCancelled && <StatusForm id={order.data.id_servis} status={order.data.status as (typeof serviceWorkflowStatuses)[number]} role={role} defaultEstimatedCompletion={order.data.estimasi_selesai ?? ""} />}
 
-          {order.data.status === "Dikerjakan" && (
+          {!isCancelled && order.data.status === "Dikerjakan" && (
             <section className="rounded-2xl border border-[#dde5de] bg-white p-6">
               <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#ff751f]">F-SVC-03</p>
               <h2 className="mt-2 text-2xl font-black">Pemakaian part</h2>
@@ -121,7 +123,7 @@ export default async function ServiceDetailPage({ params }: { params: Promise<{ 
             </section>
           )}
 
-          <section className="rounded-2xl border border-[#dde5de] bg-white p-6">
+          {!isCancelled && <section className="rounded-2xl border border-[#dde5de] bg-white p-6">
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div><p className="text-xs font-bold uppercase tracking-[0.18em] text-[#ff751f]">Biaya internal</p><h2 className="mt-2 text-2xl font-black">Rincian servis</h2></div>
               <p className="text-2xl font-black text-[#198929]">{formatCurrency(order.data.total_biaya)}</p>
@@ -140,9 +142,9 @@ export default async function ServiceDetailPage({ params }: { params: Promise<{ 
                 ))}
               </div>
             )}
-          </section>
+          </section>}
 
-          {warrantyEnd && (
+          {!isCancelled && warrantyEnd && (
             <section className="rounded-2xl bg-[#ffdc50]/35 p-6">
               <p className="text-xs font-bold uppercase tracking-[0.18em]">Garansi servis</p>
               <p className="mt-2 text-xl font-black">Berlaku sampai {formatDate(warrantyEnd)}</p>
@@ -152,12 +154,12 @@ export default async function ServiceDetailPage({ params }: { params: Promise<{ 
         </div>
 
         <aside className="h-fit rounded-2xl border border-[#dde5de] bg-white p-6 text-center lg:sticky lg:top-6">
-          <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#5e6b61]">QR tanda terima</p>
+          {!isCancelled && <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#5e6b61]">QR tanda terima</p>}
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img className="mx-auto mt-4 aspect-square w-full max-w-64" src={`/api/service/${order.data.id_servis}/qr`} alt={`QR ${order.data.id_servis}`} />
-          <p className="mt-3 font-mono text-sm font-bold">{order.data.id_servis}</p>
-          <Link className="mt-5 block rounded-xl bg-[#198929] px-4 py-3 font-bold text-white hover:bg-[#147522]" href={order.data.qr_payload} target="_blank">Buka status publik</Link>
-          <a className="mt-3 block rounded-xl border border-[#198929] px-4 py-3 font-bold text-[#147522]" href={`/api/service/${order.data.id_servis}/qr`} target="_blank">Cetak QR</a>
+          {!isCancelled && <img className="mx-auto mt-4 aspect-square w-full max-w-64" src={`/api/service/${order.data.id_servis}/qr`} alt={`QR ${order.data.id_servis}`} />}
+           <p className="mt-3 font-mono text-sm font-bold">{order.data.id_servis}</p>
+          {!isCancelled && <Link className="mt-5 block rounded-xl bg-[#198929] px-4 py-3 font-bold text-white hover:bg-[#147522]" href={order.data.qr_payload} target="_blank">Buka status publik</Link>}
+           {!isCancelled && <a className="mt-3 block rounded-xl border border-[#198929] px-4 py-3 font-bold text-[#147522]" href={`/api/service/${order.data.id_servis}/qr`} target="_blank">Cetak QR</a>}
           {order.data.status === "Diambil" && <Link className="mt-3 block rounded-xl bg-[#ff751f] px-4 py-3 font-bold text-white" href={`/service/${order.data.id_servis}/receipt`}>Buka nota servis</Link>}
         </aside>
       </div>

@@ -1,3 +1,4 @@
+import "./historical-migration-integrity.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
@@ -9,6 +10,16 @@ const jakartaToday = new Intl.DateTimeFormat("en-CA", {
   month: "2-digit",
   day: "2-digit",
 }).format(new Date());
+const dayMilliseconds = 24 * 60 * 60 * 1000;
+const activeWarrantySaleDate = "2026-07-10";
+const activeWarrantySaleTimestamp = Date.parse(`${activeWarrantySaleDate}T00:00:00Z`);
+const elapsedWholeDays = Math.floor(
+  (Date.parse(`${jakartaToday}T00:00:00Z`) - activeWarrantySaleTimestamp) / dayMilliseconds,
+);
+const activeWarrantyDays = Math.max(45, elapsedWholeDays + 7);
+const activeWarrantyEndDate = new Date(
+  activeWarrantySaleTimestamp + activeWarrantyDays * dayMilliseconds,
+).toISOString().slice(0, 10);
 const migration = await readFile(
   new URL("../migrations/202607100001_initial_inventory.sql", import.meta.url),
   "utf8",
@@ -473,8 +484,8 @@ assert.equal(sellableUnit.rows[0].status, "Listed");
 const sale = await db.query(`
   select (public.create_sale(
     'BJ-HP-2607-001', (select id_customer from public.customers where kontak_wa = '6281234567890'),
-    null, null, null, null, 4000000, 'Offline', 'Tunai', '2026-07-10', 45,
-    public.test_sale_payload()
+    null, null, null, null, 4000000, 'Offline', 'Tunai', '${activeWarrantySaleDate}',
+    ${activeWarrantyDays}, public.test_sale_payload()
   )).id_invoice as id_invoice
 `);
 assert.equal(sale.rows[0].id_invoice, "INV-2607-002");
@@ -493,9 +504,12 @@ const unitWarranty = await db.query(`
   where w.id_unit = 'BJ-HP-2607-001'
 `);
 assert.equal(unitWarranty.rows[0].tanggal_mulai.toISOString().slice(0, 10), "2026-07-10");
-assert.equal(unitWarranty.rows[0].tanggal_berakhir.toISOString().slice(0, 10), "2026-08-24");
+assert.equal(
+  unitWarranty.rows[0].tanggal_berakhir.toISOString().slice(0, 10),
+  activeWarrantyEndDate,
+);
 assert.equal(unitWarranty.rows[0].status, "Aktif");
-assert.equal(unitWarranty.rows[0].durasi_garansi_hari, 45);
+assert.equal(unitWarranty.rows[0].durasi_garansi_hari, activeWarrantyDays);
 await assert.rejects(() => db.query(`
   select public.create_sale(
     'BJ-HP-2607-001', (select id_customer from public.customers limit 1),
@@ -524,6 +538,14 @@ const createdCustomer = await db.query(
   "select nama from public.customers where kontak_wa = '6281111111111'",
 );
 assert.equal(createdCustomer.rows[0].nama, "Customer Baru");
+await assert.rejects(
+  () => db.query(`
+    select public.create_warranty_claim(
+      'BJ-LENOVO-2607-003', '2026-01-15', 'Klaim setelah masa garansi', null, 0
+    )
+  `),
+  /Garansi sudah habis/,
+);
 await db.query("select public.refresh_unit_warranty('BJ-LENOVO-2607-003')");
 const expiredWarranty = await db.query(`
   select tanggal_berakhir, status
@@ -1158,4 +1180,4 @@ const deletedUnit = await db.query(`select count(*)::integer as cnt from public.
 assert.equal(deletedUnit.rows[0].cnt, 0);
 
 await db.close();
-console.log("Valid: listing 4.200.000 → 3.900.000; garansi 45 hari → 2026-08-24 dan 14 hari → 2026-01-15; servis 300.000 + part 200.000 = 500.000; finance: 5 unit + 3 part + koreksi upgrade net 0 + 4 penjualan + cicilan idempotent + servis + opex + modal + 2 retur; RLS teknisi ditolak; dashboard & laporan terverifikasi; edge-case terverifikasi; delist (rusak/retur_supplier/salah_input) + reactivate terverifikasi.");
+console.log(`Valid: listing 4.200.000 → 3.900.000; garansi ${activeWarrantyDays} hari → ${activeWarrantyEndDate} dan 14 hari → 2026-01-15; servis 300.000 + part 200.000 = 500.000; finance: 5 unit + 3 part + koreksi upgrade net 0 + 4 penjualan + cicilan idempotent + servis + opex + modal + 2 retur; RLS teknisi ditolak; dashboard & laporan terverifikasi; edge-case terverifikasi; delist (rusak/retur_supplier/salah_input) + reactivate terverifikasi.`);

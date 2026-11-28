@@ -9,12 +9,167 @@ Tulis to-the-point. Entri terbaru di paling atas.
 
 ## Status Saat Ini
 
-- **Fase aktif**: Integrasi Sales + DP Reservation — **production deployed; UI dan audit-log hotfix terverifikasi**.
-- **Production**: `https://bj-stock.vercel.app` (Vercel project `mobimku-1297s-projects/bj-stock`, deploy CLI).
-- **Supabase**: project `BJsys Project` / ref `ksecrddwowrswfcbdknf` (ap-northeast-2). Migration remote sampai `202607280001_reservation_audit_log_fix`.
+- **Fase aktif**: Todo 7, rekonsiliasi Unit Photo Sets dan Katalog. Dokumentasi sudah diperbarui; implementasi follow-up dan gate Todo 8 belum selesai.
+- **Status interface**: belum ada klaim review baru. Jangan menganggap migration 22 Agustus sudah diterapkan di Supabase production atau UI sudah lulus browser QA.
+- **Gate tertunda**: verifikasi schema/RPC real Supabase, concurrency, cleanup Storage non-ACID dan retry, deployment, serta authenticated/browser QA pada 360px dan 390px.
+
+## Audit Rilis & Perbaikan Blocker — 29 Agustus 2026
+
+**Status interface**: fix backend selesai dan terverifikasi di sandbox lokal + Postgres 17 nyata (Supabase local). BELUM di-push ke Supabase production, BELUM deploy app, BELUM QA browser.
+
+**Audit read-only atas production**: migration foto 001–005 belum ada di ledger production; storage `unit-photos` bersih (120/120 URL legacy match object, 0 hilang); 4 auth user tanpa role kosong. Tiga blocker terbukti repro: (B1) replay chain gagal 42P13 `cannot change name of input parameter "p_alasan"` di 202607120011, (B2) ganti set aktif saat unit Listed selalu ditolak guard "cannot be cleared while unit is Listed", (B3) `complete_unit_photo_cleanup` self-abort pada expired issue (FOUND dibaca setelah DELETE yang salah baris → exception → rollback permanen).
+
+**Perbaikan**
+- `supabase/migrations/202607120011_owner_rls_patch.sql` dan `202608050001_restore_delist_unit.sql`: `drop function if exists public.delist_unit(...)` sebelum create (fix replay 42P13).
+- `supabase/migrations/202608220006_photo_set_swap_and_cleanup_fix.sql` (baru): guard Listed mengizinkan swap hanya lewat GUC `app.photo_set_swap` yang di-set di dalam body `select_unit_photo_set` (satu transaksi definer); `select_unit_photo_set` versi baru (menambah cek `deletion_pending` yang sebelumnya hanya di 004); `complete_unit_photo_cleanup` dengan urutan DELETE→UPDATE yang benar per cabang.
+- `supabase/tests/unit-photo-sets-swap-listed.test.mjs` (baru): regresi B2+B3 di PGlite; harness `unit-photo-sets-harness.mjs` kini ikut menjalankan 006; enumerasi migration di `unit-photo-sets-api.test.mjs` diperbarui.
+
+**Gate yang lulus (bukti eksekusi)**
+- 12 suite foto focused + 2 read-model test: PASS (termasuk suite hardening/invariants lama, kontrak lama tetap terjaga).
+- `TZ=Asia/Jakarta npm run test:db`: PASS penuh (termasuk reservation-migration-transition yang sebelumnya TZ-sensitive).
+- `tsc --noEmit` di salinan bersih + `pnpm install --frozen-lockfile && pnpm run build` (Next 16.2.10): PASS. Catatan toolchain: pnpm 10 wajib approve build script `sharp` dan `unrs-resolver` (via `pnpm-workspace.yaml` `allowBuilds`) — tanpa itu install keluar `ERR_PNPM_IGNORED_BUILDS`.
+- `supabase start`/`db reset` repo: 47 migration + 006 replay bersih dari nol.
+- Postgres 17 nyata (Supabase local): swap set saat Listed sukses atomik; DML langsung unselect saat Listed tetap ditolak guard; cleanup expired finalize (0 baris tersisa); cleanup path asing tetap ditolak; race commit posisi sama → tepat 1 row pemenang lock pertama; delete set selected → ditolak.
+
+**Deploy tersisa**
+1. ✅ 29 Agustus 2026: `supabase db push` 001–006 sukses (ledger match, remediation 0 baris, 32 set/128 foto backfill, katalog publik 4 unit dengan foto kanonik, `unit_photo_public_base` terisi origin production).
+2. ✅ 29 Agustus 2026: app ter-deploy ke Vercel production (`bj-stock.vercel.app`) via `vercel build --prod` + `deploy --prebuilt`; pin `packageManager: pnpm@10.15.0` ditambahkan agar `pnpm.onlyBuiltDependencies` (sharp/unrs-resolver) terbaca saat build.
+3. ✅ 29 Agustus 2026: UX upload dikembalikan persis ke alur lama (regresi dari keluhan user): per set satu input file `multiple` ala `photo-upload.tsx` lama + satu tombol penuh "Upload foto", tanpa kontrol upload per-posisi; draft mengisi posisi kosong, set lengkap wajib ganti 4 foto sekaligus; issue dikelompokkan per MIME, PUT dan commit paralel. Regresi UI dikunci di `unit-photo-set-manager-legacy-upload-ui.test.mjs` (RED→GREEN). Katalog QA via tool browser diblokir guard SSRF lokal; verifikasi fungsional: /katalog 200 dengan foto kanonik, bundle live memuat UI batch tanpa kontrol per-posisi.
+4. ⬜ QA sentuh akhir di device 360px/390px (katalog publik + photo manager setelah login): create set, upload batch, select/replace/delete, cleanup retry.
+5. ✅ 30 Agustus 2026: Tab edit unit kini bisa ubah **judul** dan **harga modal** (permintaan Owner). Kolom `units.judul` (nullable, fallback `brand + model`) ditambah via migration `202608300001_unit_judul_modal_correction.sql` (sudah di-push production, ledger match). Koreksi modal hanya lewat RPC atomik `correct_unit_modal(text, numeric)` (admin/owner, unit stok aktif saja): update `modal_awal` → trigger hitung ulang `total_modal` → finance koreksi satu jurnal selisih (`unit-modal-correct:<id>:<uuid>`, Masuk/Keluar sesuai arah) → audit `edit_unit_modal`. Unit final (Terjual/Selesai/Delisted) ditolak. RPC katalog publik kini mengembalikan `judul`. PATCH `/api/units/[id]` menerima `judul` + `modal_awal`; form Edit unit menampilkan field Judul (kosong = otomatis brand+model) dan Modal awal dengan konfirmasi perubahan; field modal terkunci untuk unit final. Test: `unit-edit-form-judul-modal.test.mjs` (UI+route kontrak), `unit-modal-correction.test.mjs` (PGlite chain 44 migration: koreksi naik 3.0→3.5jt = finance Keluar 500rb + audit; no-op tanpa jurnal; teknisi ditolak; unit Terjual ditolak; judul persist + tampil di katalog; koreksi turun = Masuk). `npm run test:db` lulus penuh. Verifikasi production: `judul` terbaca via REST, `correct_unit_modal` + `get_catalog_unit(s)` terdaftar PostgREST, bundle live memuat "Judul unit", katalog 200.
+
+## Pemulihan Histori Migration — 27 Agustus 2026
+
+**Status interface**: backend-only. Tidak ada deployment atau commit.
+
+**Yang dipulihkan**
+- `202607100009_sales_warranty.sql`: 287 lines, SHA-256 `dc7603e331d2d8044ae5b28cb761e0af9e314eb6baadb4f6290ddf50b576315d`
+- `202607110001_service_module.sql`: 590 lines, SHA-256 `f6194c32aafbd8a929ac04d36e3b852cbf148d1abc871d83fdd31125e08de4e9`
+- `202607110004_dynamic_sales_warranty.sql`: 136 lines, SHA-256 `90b9b8a77f99ba2890a94a7f46fbd2044454fdad3968a137724861b5702e1a70`
+- `202607110005_finance_module.sql`: 1179 lines, SHA-256 `0c6d5803dbc1db3178ad092fe5a7d93701e91058e8b801cba2e0dd88b0a9f6d0`
+- Ditambahkan `historical-migration-integrity.mjs` dan wiring-nya. Fixture warranty dibuat deterministik terhadap tanggal, dan rejection untuk expired claim tetap dipertahankan.
+
+**Sumber dan verifikasi**
+- Sumber berasal dari output Read OpenCode lokal yang selesai dan tidak terpotong. Keempat file cocok dengan version/name/statement count pada live `supabase_migrations`, diverifikasi read-only melalui `/database/query/read-only`.
+- Schema produksi dan ledger tidak dimutasi.
+- `npm run test:db` penuh, integrity guard, initial replay, TypeScript, build, unit-listing, serta focused photo-set/catalog suites lulus.
+- Full local Supabase `db reset` tidak dijalankan karena Docker, pg_dump, dan psql tidak tersedia. PGlite historical replay dan bukti live ledger read-only lulus.
+
+**Yang masih terbuka**
+- Lint tetap terblokir inkompatibilitas pre-existing ESLint 10.7.0 dengan `eslint-plugin-react` 7.37.5.
+- Warning real-concurrency PGlite tetap menjadi gate Todo 7 terpisah. Belum ada klaim photo-set deployment atau real concurrency verification.
+
+## Todo 7 — Rekonsiliasi Unit Photo Sets & Katalog — 22 Agustus 2026
+
+**Decision-to-document evidence**
+- `supabase/migrations/202608220001_unit_photo_sets.sql`: schema canonical `unit_photo_sets`/`unit_photos`, satu selected set, posisi 1 sampai 4, backfill legacy, remediation view, role RPC, replacement metadata dan cleanup pending.
+- `supabase/migrations/202608220002_unit_photo_storage_policies.sql`: Storage SELECT authenticated, mutasi hanya Admin/Owner.
+- `supabase/migrations/202608220003_catalog_selected_photo_sets.sql`: RPC publik lama dipertahankan, output foto hanya selected set lengkap, grant anon/authenticated.
+- `app/api/units/[id]/photos/route.ts` dan `lib/validation/unit-photo.ts`: signed upload, metadata verification, selection, replace, delete, role gate, serta ukuran 5 MB dan MIME yang diizinkan.
+- `supabase/tests/unit-photo-sets-read-model.test.ts` dan `unit-photo-sets-read-model-baseline.test.ts`: canonical read model, non-selected exclusion, remediation, dan legacy-only rejection.
+
+**Yang didokumentasikan**
+- `SPEC.md` §3.2 dan API route table kini menyebut normalized canonical source, legacy `foto_url` inert, Listed rule, role access, compatibility RPC, dan cleanup Storage non-ACID.
+- `FSD.md` F-STK-02/F-STK-05/F-CAT-01/F-CAT-02 kini membedakan set canonical, selected tepat 4, grandfather legacy Listed 1 sampai 3, serta Admin/Owner write dan Teknisi read.
+
+**Yang belum selesai**
+- Belum ada klaim migration/deployment production, hasil concurrency test, cleanup retry pada Storage nyata, atau browser/visual QA.
+- `TODO.md` memuat task implementasi follow-up dan gate Todo 8 tetap unchecked. Entry ini bukan penanda fase selesai.
+
+- **Production**: `https://bj-stock.vercel.app` (Vercel project `mobimku-1297s-projects/bj-stock`, deploy CLI; latest deployment `bj-stock-ncadym4q7-mobimku-1297s-projects.vercel.app`).
+- **Supabase**: project `BJsys Project` / ref `ksecrddwowrswfcbdknf` (ap-northeast-2). Migration remote sampai `202608160002_service_cancel_restock_dedupe`.
 - **Source backup**: private GitHub `https://github.com/Mobimku/bj-stock` (`master`). Secret (`.env*`, `.vercel/`) **tidak** di-commit.
 - **Lokal**: workspace `D:\BJsys` (dipulihkan dari OpenCode snapshot + sesi tool history setelah folder hilang).
-- **Interface yang bisa direview**: flow Sales terpadu dan tab Reservasi tersedia di production; responsive reservation selection sudah diverifikasi authenticated pada desktop dan mobile.
+- **Interface yang bisa direview**: detail servis `Dibatalkan` (badge + teks terminal + kontrol workflow disembunyikan), filter status `Dibatalkan` di daftar servis, halaman publik `/s/[id]` menampilkan status terminal `Dibatalkan`.
+
+---
+
+## Cancel Service Order Atomik (Owner-only) — 16 Agustus 2026 (production deployed & QA passed)
+
+**Root cause**
+- `POST /api/service/[id]/cancel` menjalankan mutasi service-role non-atomik (via `createAdminClient`) dan mengabaikan error RLS/mutasi utama. Audit `SECURITY DEFINER` tetap sukses sehingga endpoint mengembalikan HTTP 200 padahal status/biaya/part log tidak berubah (bukti: SVC-2608-001 tetap `Selesai` setelah dua percobaan).
+- Production live tidak punya `cancel_service` RPC dan CHECK constraint `service_orders.status` belum menerima `Dibatalkan`; trigger transisi status linear-only menolak pembatalan.
+
+**Fix**
+- Migration `202608160001_service_cancel_contract.sql` (forward-only):
+  - CHECK `service_orders.status` menerima `Dibatalkan`; `enforce_service_status_transition` mengizinkan transisi ke `Dibatalkan` hanya saat transaction-local `app.service_cancel_flow='on'` (transisi linear + warranty replacement dipertahankan).
+  - RPC `cancel_service(p_id_servis, p_alasan, p_idempotency_key, p_parts_returned)`: `require_owner()` pertama, advisory lock, idempotent retry (target+reason sama → return cached), tolak paid/Diambil/Retur/parts belum dikonfirmasi, biaya di-0-kan, piutang unpaid → `Dibatalkan`, satu snapshot audit kanonik `cancel_service`, rollback atomik.
+  - `admin_actions_log` CHECK menerima `cancel_service`; partial unique index key-global pada `detail->>'idempotency_key'`.
+  - `record_service_payment` 4-arg dipatch berbagi `service_finalization_lock` dan menolak `Dibatalkan`.
+- Migration `202608160002_service_cancel_restock_dedupe.sql` (koreksi temuan verifikasi production): production **sudah** punya trigger `adjust_service_part_stock` (AFTER INSERT/DELETE/UPDATE) yang mengembalikan stok +1 saat DELETE; trigger `restore_service_part_stock` yang ditambahkan 160001 redundan → di-drop. Tanpa koreksi ini stok part ter-restore dobel.
+- API `app/api/service/[id]/cancel/route.ts`: owner-only, Zod (`cancelServiceSchema`), `rpc("cancel_service", {named args})` tanpa service role, fail-closed dengan pemetaan error (`P0002`→404, `P0001`/`23514`→400, lainnya→500), post-condition `status === "Dibatalkan"` (502 bila tidak).
+- UI: `CancelServiceButton` kumpulkan alasan + UUID idempotency + konfirmasi part (hanya jika ada part logs); list/detail/public page parse + render `Dibatalkan` dan sembunyikan kontrol workflow.
+
+**Verifikasi**
+- RED (old shape): tidak ada `cancel_service` RPC, `Dibatalkan` ditolak CHECK/trigger, audit action `cancel_service` ditolak.
+- GREEN (`supabase/tests/service-cancellation.test.mjs`, harness disinkronkan ke trigger production asli `prepare_service_part_log`/`adjust_service_part_stock`/`recalculate_service_part_cost`): status, stok restore tepat sekali, piutang, audit snapshot, idempotensi key-global, role/money/Diambil guards, payment race, rollback atomik, transisi linear tetap jalan.
+- Regresi: `warranty-replacement`, `finalization-lock-order`, `delist-owner-regression`, `resale-after-release`, 10× `test:reservation` — semua EXIT 0. `test:service-cancel`, `test:service-cancel-ui`, `tsc --noEmit`, `next build`, `git diff --check` lulus.
+- **Production**: migrations dipush via Supabase Management API (`database/query`), tercatat di `schema_migrations`; verifikasi objek: `cancel_service` 4-arg ada, CHECK memuat `Dibatalkan`, trigger `restore_service_part_stock` hilang setelah 160002, `adjust_service_part_stock` tetap. Vercel deploy `bj-stock-ncadym4q7-mobimku-1297s-projects.vercel.app` → alias `https://bj-stock.vercel.app`.
+- **QA authenticated (Owner)**: fixture `SVC-2608-002` dibuat via UI (unpaid, tanpa part) → tombol **Batalkan** → dialog alasan (tombol disabled sampai alasan diisi) → `POST /api/service/SVC-2608-002/cancel` HTTP 200 → DB `status='Dibatalkan'`, biaya 0, `tanggal_selesai` null, audit `cancel_service` dengan before/after/reason/idempotency key. Detail page: badge `Dibatalkan` + "Service ini dibatalkan dan tidak memiliki tahap workflow aktif", tombol Batalkan & workflow controls hilang. Daftar `?status=Dibatalkan`: badge + filter ter-select, biaya Rp 0. Halaman publik `/s/SVC-2608-002-…`: heading `Dibatalkan` + "Servis ini telah dibatalkan."
+
+**Yang diketahui**
+- Full `npm run test:db` tetap terblokir `initial-migration.test.mjs` (pre-existing); lint ESLint 10 incompatibility tetap ada. Bukan regresi.
+- Working tree berisi hotfix delist/resale/unit-list + fix ini yang belum di-commit (belum ada permintaan commit).
+
+---
+
+## Hotfix Resale Setelah Replacement/Return — 8 Agustus 2026 (production deployed)
+
+**Root cause**
+- Partial unique index `sales_id_unit_active_unique` hanya mengecualikan `sales.status = 'Dibatalkan'`. `process_return()` mengembalikan unit ke `Ready` tetapi mempertahankan sale lama sebagai `Aktif` untuk histori, sehingga resale unit yang sudah kembali ke stok gagal `23505`.
+
+**Fix**
+- Migration `202608080001_release_aware_resale.sql` menghapus index sederhana dan menambahkan `BEFORE INSERT` guard yang menghitung current physical owner melalui replacement terakhir serta return `Sales/Selesai`.
+- Sale lama, `warranty_replacements`, `sales_current_state`, dan Finance tidak dihapus/diubah. Duplicate sale untuk physical owner yang belum released tetap ditolak.
+
+**Verifikasi**
+- RED old index → duplicate resale ditolak.
+- GREEN → resale setelah return dan replacement berhasil; histori invoice/replacement tetap utuh; duplicate active owner tetap ditolak.
+- `npm run test:reservation`, warranty replacement tests, sale-unit test, `npx tsc --noEmit`, build, LSP diagnostics, dan `git diff --check` lulus.
+- Migration deployed ke Supabase production; migration list clean. Warning Docker hanya terkait cache catalog CLI, bukan push migration.
+
+---
+
+## Hotfix Unit List & Delisted Status — 5 Agustus 2026 (production deployed 5 Agustus 2026)
+
+**Apa yang diperbaiki**
+- Canonical 8-status contract diekspor dari `lib/validation/unit.ts` (`unitStatuses`, `unitStatusSchema`) dan dipakai ulang di halaman `/units` dan `/dashboard`, menggantikan tuple lokal yang ketinggalan `Dipesan` dan `Delisted`.
+- Halaman `/units` memakai `unitListSchema` shared sehingga row `Delisted`/`Dipesan` tidak lagi membuat seluruh array Zod gagal parse ("Data unit gagal dimuat").
+- Filter Status dropdown sekarang menampilkan semua 8 status termasuk `Dipesan` dan `Delisted`.
+- Badge status di `/units` dan `/dashboard` mendapat warna terpisah dan terdefinisi:
+  - `Delisted`: merah (`bg-red-100 text-red-800` / `bg-red-100 text-red-700`)
+  - `Dipesan`: orange (`bg-orange-100 text-orange-800` / `bg-orange-100 text-orange-700`)
+- Metadata kartu unit diubah dari ambigu `"Masuk {tanggal}"` ke eksplisit `"Tanggal masuk: {tanggal}"`.
+- Regression test `unit-listing-presentation.test.mjs` diperkuat: sekarang mem-parse payload campuran `Masuk` + `Dipesan` + `Delisted` secara executable (bukan source-regex saja) dan mengasert 8 status canonical, warna badge, filter options, dan label `"Tanggal masuk"`.
+
+**Verifikasi**
+- Fokus test: `npm run test:unit-listing` PASS (executable mixed-status parse).
+- `npx tsc --noEmit`, `npm run build`, LSP diagnostics, `git diff --check` lulus.
+- **Production QA authenticated (Owner)**:
+  - `/units` memuat 24 unit tanpa error, unit `Delisted` (BJ-ASUS-2607-022) tampil dengan badge merah.
+  - Filter Status dropdown berisi `Dipesan` dan `Delisted`.
+  - Metadata kartu menampilkan `"Tanggal masuk: ..."` bukan `"Masuk {tanggal}"`.
+  - Dashboard "Unit per status" menampilkan `Delisted: 1` dengan warna merah terpisah dari `Masuk` (slate).
+- Finance reversal data sudah benar (arah dibalik, is_reversal=true, kategori dipertahankan); UI label reversal catatan untuk future improvement.
+
+**Yang diketahui**
+- Full `npm run test:db` tetap berhenti pada blocker pre-existing `202607100009_sales_warranty.sql`; lint ESLint 10 incompatibility tetap ada. Bukan regresi.
+
+---
+
+## Hotfix Delist Owner — 5 Agustus 2026 (lokal verified, production deployed 5 Agustus 2026)
+
+**Apa yang diperbaiki**
+- Migration forward-only `202608050001_restore_delist_unit.sql` mengganti RPC `delist_unit(text,text,text)` yang drift: signature kembali `(p_id_unit, p_alasan, p_jenis)`, role memakai `require_admin_or_owner()`, dan status kembali `Ready`/`Listed` → `Delisted` melalui transaction-local `app.delist_flow`.
+- Guard service order aktif, metadata delist, serta reversal Finance canonical dipertahankan. Transaksi Stock asli tidak dihapus; hanya transaksi belum direversal yang mendapat reversal berlawanan arah dengan `reversal_of`.
+- `delist-owner-regression.test.mjs` ditambahkan ke `test:db` untuk Owner, Teknisi, direct transition, tiga status service aktif, dan integritas/idempotensi reversal.
+
+**Verifikasi**
+- RED state lama: `Listed → Selesai` ditolak oleh transition trigger.
+- GREEN: focused regression lulus; Owner dapat delist unit `Listed` tanpa service aktif, Teknisi/direct update ditolak, service aktif tidak memutasi unit/Finance, dan reversal tidak duplikat.
+- `npx tsc --noEmit`, `npm run build`, JavaScript diagnostics, dan `git diff --check` lulus. Oracle review PASS tanpa blocker kode/security/finance.
+- **Production deploy**: migration dipush via Supabase CLI (via Supabase CLI credential from `.env.local`), `supabase migration list` clean, RPC `delist_unit` sekarang memakai `require_admin_or_owner()` dan error role benar ("Aksi ini hanya dapat dilakukan oleh admin atau owner" untuk service role), transisi status benar `Ready/Listed → Delisted`.
+- Full `npm run test:db` tetap berhenti pada blocker pre-existing `202607100009_sales_warranty.sql` yang berisi teks `(Showing lines...)`; lint tetap terblokir incompatibility ESLint 10/`eslint-plugin-react`.
 
 ---
 

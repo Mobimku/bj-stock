@@ -10,12 +10,14 @@ type CatalogUnit = {
   id_unit: string;
   brand: string;
   model: string | null;
+  judul: string | null;
   spek_saat_ini: string | null;
   kondisi_fungsi: string | null;
   harga_listing: number;
   foto_url: string[] | null;
   status: string;
   tanggal_masuk: string;
+  jenis_unit?: "Stok" | "Reseller" | null;
 };
 
 export const dynamic = "force-dynamic";
@@ -100,9 +102,12 @@ export default async function KatalogDetailPage({
     );
   }
 
-  const photos = unit.foto_url ?? [];
+  const photos = (unit.foto_url ?? []).slice(0, 4);
+  const isReseller = unit.jenis_unit === "Reseller";
   const brandModel = unit.model ? `${unit.brand} ${unit.model}` : unit.brand;
-  const whatsappMessage = `Halo BJ Laptop, saya tertarik dengan unit ${unit.id_unit} - ${brandModel}.`;
+  const whatsappMessage = isReseller
+    ? `Halo BJ Laptop, saya tertarik dengan ${brandModel} - Rp${Number(unit.harga_listing).toLocaleString("id-ID")}. Mohon cek stok dan harga terbarunya.`
+    : `Halo BJ Laptop, saya tertarik dengan unit ${unit.id_unit} - ${brandModel}.`;
   const whatsappHref = `https://wa.me/${waNumber}?text=${encodeURIComponent(whatsappMessage)}`;
 
   return (
@@ -117,23 +122,34 @@ export default async function KatalogDetailPage({
 
       <KatalogDetailClient photos={photos}>
         <div className="px-5 pb-4">
-          <p className="font-mono text-[11px] tracking-[0.03em] text-[#5e6b61]">{unit.brand} &middot; {unit.model ? unit.model.toUpperCase() + " SERIES" : ""}</p>
+          <p className="font-mono text-[11px] tracking-[0.03em] text-[#5e6b61]">{unit.brand.replace(/^OC\d+\s+/i, "")} &middot; {unit.model ? unit.model.toUpperCase() + " SERIES" : ""}</p>
           <div className="flex items-start justify-between gap-3">
-            <h1 className="text-[21px] font-bold leading-tight">{unit.model ?? unit.brand}</h1>
+            <h1 className="text-[21px] font-bold leading-tight">{(unit.judul ?? unit.model ?? unit.brand).replace(/^OC\d+\s+/i, "")}</h1>
           </div>
 
           <p className="mt-2 font-mono text-[26px] font-bold text-[#12621e]">{formatCurrency(unit.harga_listing)}</p>
 
-          <div className="mt-4 flex flex-wrap gap-2">
-            <span className="flex items-center gap-1.5 rounded-full bg-[#eaf3de] px-3 py-1 text-[11.5px] font-semibold text-[#12621e]">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="h-3 w-3"><path d="M20 6L9 17l-5-5" /></svg>
-              Tes Transparan
-            </span>
-            <span className="flex items-center gap-1.5 rounded-full bg-[#eaf3de] px-3 py-1 text-[11.5px] font-semibold text-[#12621e]">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="h-3 w-3"><path d="M20 6L9 17l-5-5" /></svg>
-              Garansi Toko {warrantyDays || "30"} Hari
-            </span>
-          </div>
+          {isReseller ? (
+            <div className="mt-4 flex flex-wrap gap-2">
+              <span className="flex items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1 text-[11.5px] font-semibold text-amber-800">
+                Stok mitra — konfirmasi ketersediaan
+              </span>
+              <span className="flex items-center gap-1.5 rounded-full bg-[#eaf3de] px-3 py-1 text-[11.5px] font-semibold text-[#12621e]">
+                Harga mengikuti katalog mitra
+              </span>
+            </div>
+          ) : (
+            <div className="mt-4 flex flex-wrap gap-2">
+              <span className="flex items-center gap-1.5 rounded-full bg-[#eaf3de] px-3 py-1 text-[11.5px] font-semibold text-[#12621e]">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="h-3 w-3"><path d="M20 6L9 17l-5-5" /></svg>
+                Tes Transparan
+              </span>
+              <span className="flex items-center gap-1.5 rounded-full bg-[#eaf3de] px-3 py-1 text-[11.5px] font-semibold text-[#12621e]">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="h-3 w-3"><path d="M20 6L9 17l-5-5" /></svg>
+                Garansi Toko {warrantyDays || "30"} Hari
+              </span>
+            </div>
+          )}
 
           <div className="mt-5">
             <p className="font-mono text-[11px] font-bold tracking-[0.08em] text-[#5e6b61]">SPESIFIKASI</p>
@@ -156,13 +172,15 @@ export default async function KatalogDetailPage({
             <div className="flex h-6 w-6 items-center justify-center rounded border-2 border-[#172019]">
               <svg viewBox="0 0 24 24" fill="none" stroke="#172019" strokeWidth="2" className="h-3.5 w-3.5"><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /><path d="M14 14h3v3h-3zM19 14h2M14 19h2M19 19h2" /></svg>
             </div>
-            <span className="font-mono text-[11px] text-[#5e6b61]">{unit.id_unit} &middot; masuk stock {formatDate(unit.tanggal_masuk)}</span>
+            <span className="font-mono text-[11px] text-[#5e6b61]">
+              {isReseller ? "Stok mitra" : `${unit.id_unit} · masuk stock ${formatDate(unit.tanggal_masuk)}`}
+            </span>
           </div>
         </div>
 
         <CatalogFloatingActions
           idUnit={unit.id_unit}
-          mapsUrl={mapsUrl}
+          mapsUrl={isReseller ? "" : mapsUrl}
           shareText={`${brandModel} — ${formatCurrency(unit.harga_listing)}`}
           shareTitle={`${brandModel} — BJ Laptop`}
         />

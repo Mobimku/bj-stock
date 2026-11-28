@@ -293,32 +293,25 @@ Flag transaksi (`app.sales_flow`, `app.reservation_flow`, `app.delist_flow`, `ap
 
 ## 3.2 Storage Supabase & Foto Unit
 
-Bucket Storage: `unit-photos` (public read). Path format: `${id_unit}/${uuid}.${ext}`.
+Migration `202608220001_unit_photo_sets.sql` menjadikan `unit_photo_sets` dan `unit_photos` sebagai sumber kanonik. `units.foto_url` dipertahankan hanya untuk kompatibilitas legacy dan tidak dibaca sebagai sumber katalog atau read model kanonik. Backfill legacy membuat satu set dengan urutan URL yang sama, memakai `storage_path` sintetis `legacy/<md5>`. URL lama tetap inert, bukan tautan baru.
 
-**Constraint (di-enforce di API route, bukan DB):**
-- Maksimal **4 foto per unit** (array `units.foto_url`).
-- Maksimal **5 MB per file**; tipe yang diizinkan: `image/jpeg`, `image/png`, `image/webp`.
-- Hanya admin yang boleh upload/hapus foto; teknisi hanya lihat.
-- RLS bucket `unit-photos`: role `authenticated` dapat SELECT/INSERT/UPDATE/DELETE — batasan role di-enforce di API route (cek `app_metadata.role === "admin"`), bukan di RLS.
+Bucket `unit-photos` tetap public-read agar URL publik yang sudah dikenal dapat dibaca. Path kanonik: `${id_unit}/${id_set}/${position}-${random}.<ext>`. Policy Storage mengizinkan SELECT authenticated, tetapi INSERT/UPDATE/DELETE hanya Admin/Owner. Non-selected set tidak ditautkan ke katalog, namun public URL yang sudah diketahui tetap readable sampai object dihapus.
 
-**Alur upload (signed URL flow — lihat Fase 7.6 untuk alasan kenapa tidak server-side upload):**
-1. Client `POST /api/units/[id]/photos` dengan `{ count, fileExt }` → server validasi slot (< 4), generate signed upload URLs lewat `createSignedUploadUrl`, return `{ uploads: [{ signedUrl, path, token }] }`.
-2. Client browser `PUT` binary langsung ke `signedUrl` (melewati server Vercel — menhindari binary corruption di serverless runtime).
-3. Client `PUT /api/units/[id]/photos` dengan `{ paths }` → server validasi prefix path `${id_unit}/`, cek total ≤ 4, ambil public URL, update `units.foto_url`.
+**Kontrak data dan Listed:**
+- Satu set terdiri dari posisi 1 sampai 4, tiap posisi unik. Tidak ada batas jumlah set per unit.
+- Tepat empat foto diperlukan untuk memilih set. Tepat satu set dapat dipilih per unit.
+- Admin dan Owner boleh membuat, upload, mengganti, memilih, membersihkan, dan menghapus set non-selected pada semua status unit, termasuk `Dipesan`, `Terjual`, `Selesai`, dan `Delisted`. Teknisi read-only, termasuk gallery dan URL.
+- Unit yang akan bertransisi ke `Listed` wajib memiliki `harga_listing` dan selected set yang lengkap. Set terpilih tidak boleh dihapus atau diubah menjadi tidak valid selama `Listed`; penghapusan selected set tetap dijaga oleh guard. Unit legacy `Listed` dengan 1 sampai 3 foto tetap grandfathered, dikembalikan oleh katalog dengan selected photos `null` atau placeholder, dan masuk `unit_photo_set_remediation` untuk dilengkapi atau diperbaiki.
+- `foto_url` bukan fallback publik. Jika set canonical belum memenuhi syarat, katalog mengembalikan `foto_url` kosong/null, bukan URL legacy.
+- Set yang dipilih hanya dapat dikosongkan ketika unit belum `Listed`; Admin/Owner tetap dapat mengelola set pada status lain. Perubahan status dan pemilihan set dilindungi RPC serta row lock.
 
-**Storage URL yang disimpan di `foto_url`:** public URL (`${SUPABASE_URL}/storage/v1/object/public/unit-photos/<path>`) — tidak ada expiry. URL disimpan sebagai `text[]` di kolom `units.foto_url`.
+**Alur upload signed URL:** server membuat set atau upload issue, client PUT binary langsung ke Storage, lalu API memverifikasi path, MIME, ukuran, metadata object, dan commit lewat RPC. File JPG/PNG/WebP maksimal 5 MB. Replacement metadata dan database commit atomik, tetapi penghapusan object lama di Storage non-ACID dan dapat berstatus pending untuk retry cleanup.
 
-**Tampilan foto di halaman detail unit (`/units/[id]`):**
-- Grid 2-kolom di mobile (< 640px), 3-kolom di ≥ 640px.
-- Each thumb: `aspect-[4/3]`, `object-cover`, pakai `next/image` (di-whitelist di `next.config.ts images.remotePatterns`).
-- Klik thumb → buka lightbox (native `<dialog>` full-viewport, scroll lock, navigasi prev/next + keyboard ←/→ + Esc).
-- Indikator posisi (mis. "1/4") tampil bila foto > 1.
-- Tombol hapus: admin-only, selalu visible di mobile (HP-friendly), `group-hover` di desktop.
-- Teknisi/user non-admin: gallery read-only tanpa tombol hapus, lightbox tetap bisa dibuka.
+**Read model publik:** `get_catalog_units()` dan `get_catalog_unit(text)` mempertahankan signature dan kolom `foto_url text[]` lama. Keduanya hanya mengambil foto dari selected set lengkap posisi 1 sampai 4. RPC tetap dapat dipanggil `anon` dan `authenticated`, tanpa membuka kolom internal lain.
 
-**Edge case:**
-- Bila `foto_url` kosong/null → section gallery tidak dirender.
-- Bila file di Storage hilang/dihapus eksternal (broken URL), `next/image` menampilkan alt text — tidak ada broken-icon.
+**Tampilan:** gallery detail memakai set canonical, grid 2 kolom mobile dan 3 kolom desktop, lightbox native `<dialog>`, dan tombol hapus hanya Admin/Owner. F-STK-05 mengizinkan Admin/Owner mengelola set foto pada semua status unit, termasuk `Dipesan`, `Terjual`, `Selesai`, dan `Delisted`; Teknisi tetap read-only. Detail set yang belum dipilih tetap dapat dibaca internal, tetapi tidak menjadi foto katalog.
+
+**Migration:** `202608220001_unit_photo_sets.sql` (schema, RPC, backfill, remediation view), `202608220002_unit_photo_storage_policies.sql` (policy Storage), dan `202608220003_catalog_selected_photo_sets.sql` (RPC publik compatibility dan selected-set read model).
 
 ## 3.3 Riwayat Spesifikasi Unit (`unit_spec_history`)
 
@@ -439,9 +432,10 @@ Urut (`URUT`) reset tiap bulan, dihasilkan lewat sequence/counter table atau que
 | `POST /api/units` | Buat unit baru + generate QR (JSON body, tanpa foto — lihat Fase 7.6) |
 | `GET /api/units/[id]` | Detail unit + riwayat |
 | `PATCH /api/units/[id]` | Edit spek & kondisi (admin, hanya `spek_saat_ini`/`kondisi_fisik`/`kondisi_fungsi`). Trigger auto-insert ke `unit_spec_history`. Bila ada field selain ketiga itu, 400 |
-| `POST /api/units/[id]/photos` | Generate signed upload URLs (admin, return `{ uploads: [{ signedUrl, path, token }] }`) |
-| `PUT /api/units/[id]/photos` | Commit uploaded paths ke `foto_url` (admin, validasi prefix + slot ≤4) |
-| `DELETE /api/units/[id]/photos` | Hapus foto dari Storage + `foto_url` (admin) |
+| `GET /api/units/[id]/photos` | Baca photo sets canonical (Admin/Owner/Teknisi) |
+| `POST /api/units/[id]/photos` | Buat set atau issue signed upload URL (Admin/Owner) |
+| `PUT /api/units/[id]/photos` | Commit, replace, select, atau clear set canonical (Admin/Owner); selected set wajib lengkap |
+| `DELETE /api/units/[id]/photos` | Hapus set non-selected dari Storage lalu metadata (Admin/Owner); cleanup dapat pending |
 | `POST /api/units/[id]/upgrade` | F-UPG-01/F-UPG-03, tambah part, jasa, atau downgrade spek. Downgrade diteruskan ke RPC atomik `add_unit_downgrade()` |
 | `DELETE /api/units/[id]/upgrade` | F-UPG-02, lepas log part Bank Stock saja (`id_part IS NOT NULL`); trigger mengembalikan stok +1 dan recalculate `total_modal` |
 | `POST /api/sales` | Proses transaksi jual — body termasuk data test F-SLS-02 (12 kategori test_results + buyer acknowledgement); Zod validasi server-side, lalu RPC `create_sale(p_test jsonb)` insert `sale_unit_tests` + `sales` dalam satu transaksi atomik |

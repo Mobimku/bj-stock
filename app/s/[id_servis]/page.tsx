@@ -4,8 +4,9 @@ import { z } from "zod";
 import logoBlack from "@/assets/logo-transparent.svg";
 import { formatDate } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
+import { serviceReadStatuses, serviceWorkflowStatuses } from "@/lib/validation/service";
 
-const statuses = ["Diterima", "Diagnosa", "Dikerjakan", "Selesai", "Diambil"] as const;
+const statuses = serviceReadStatuses;
 const publicServiceSchema = z.object({
   id_servis: z.string(),
   jenis_servis: z.string(),
@@ -24,7 +25,8 @@ export default async function PublicServicePage({ params }: { params: Promise<{ 
   const { data, error } = await supabase.rpc("get_public_service", { p_public_slug: id_servis }).maybeSingle();
   const order = publicServiceSchema.safeParse(data);
   if (error || !order.success) notFound();
-  const currentIndex = statuses.indexOf(order.data.status);
+  const isCancelled = order.data.status === "Dibatalkan";
+  const currentIndex = serviceWorkflowStatuses.indexOf(order.data.status as (typeof serviceWorkflowStatuses)[number]);
   const warrantyEnd = order.data.tanggal_diambil ? addDays(order.data.tanggal_diambil, order.data.garansi_servis_hari) : null;
 
   return (
@@ -42,12 +44,12 @@ export default async function PublicServicePage({ params }: { params: Promise<{ 
 
         <div className="p-7 sm:p-9">
           <div className="flex items-end justify-between gap-4">
-            <div><p className="text-xs font-bold uppercase tracking-[0.18em] text-[#5e6b61]">Status saat ini</p><h2 className="mt-2 text-3xl font-black text-[#198929]">{order.data.status}</h2></div>
+            <div><p className="text-xs font-bold uppercase tracking-[0.18em] text-[#5e6b61]">Status saat ini</p><h2 className={`mt-2 text-3xl font-black ${isCancelled ? "text-red-700" : "text-[#198929]"}`}>{order.data.status}</h2></div>
             <p className="text-right text-sm text-[#5e6b61]">Masuk<br /><strong className="text-[#172019]">{formatDate(order.data.tanggal_masuk)}</strong></p>
           </div>
 
           <div className="mt-8 grid grid-cols-5 gap-2">
-            {statuses.map((status, index) => (
+            {serviceWorkflowStatuses.map((status, index) => (
               <div className="text-center" key={status}>
                 <div className={`mx-auto h-2.5 rounded-full ${index <= currentIndex ? "bg-[#ff751f]" : "bg-[#dde5de]"}`} />
                 <p className="mt-2 hidden text-[11px] font-bold text-[#5e6b61] sm:block">{status}</p>
@@ -55,7 +57,7 @@ export default async function PublicServicePage({ params }: { params: Promise<{ 
             ))}
           </div>
 
-          <section className="mt-8 rounded-2xl bg-[#f7faf7] p-5">
+           {isCancelled ? <section className="mt-8 rounded-2xl bg-red-50 p-5 text-red-800"><p className="font-black">Servis ini telah dibatalkan.</p><p className="mt-2 text-sm">Tidak ada tahap pengerjaan atau estimasi aktif untuk order ini.</p></section> : <section className="mt-8 rounded-2xl bg-[#f7faf7] p-5">
             <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#5e6b61]">Informasi waktu</p>
             {order.data.status === "Diambil" && order.data.tanggal_diambil ? (
               <p className="mt-2 font-black">Perangkat diambil {formatDate(order.data.tanggal_diambil)}</p>
@@ -66,9 +68,9 @@ export default async function PublicServicePage({ params }: { params: Promise<{ 
             ) : (
               <p className="mt-2 font-medium text-[#5e6b61]">Estimasi selesai belum ditentukan.</p>
             )}
-          </section>
+           </section>}
 
-          {warrantyEnd && (
+           {!isCancelled && warrantyEnd && (
             <section className="mt-4 rounded-2xl bg-[#ffdc50]/35 p-5">
               <p className="text-xs font-bold uppercase tracking-[0.18em]">Garansi servis</p>
               <p className="mt-2 font-black">Berlaku sampai {formatDate(warrantyEnd)}</p>

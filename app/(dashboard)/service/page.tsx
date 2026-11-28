@@ -3,8 +3,9 @@ import Link from "next/link";
 import { z } from "zod";
 import { formatCurrency, formatDate } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
+import { serviceReadStatuses } from "@/lib/validation/service";
 
-const statuses = ["Diterima", "Diagnosa", "Dikerjakan", "Selesai", "Diambil"] as const;
+const statuses = serviceReadStatuses;
 const filtersSchema = z.object({
   status: z.enum(statuses).optional().catch(undefined),
   type: z.enum(["Repair", "Install", "Cleaning"]).optional().catch(undefined),
@@ -26,6 +27,7 @@ const statusStyle: Record<(typeof statuses)[number], string> = {
   Dikerjakan: "bg-[#ff751f] text-white",
   Selesai: "bg-[#ffdc50] text-[#172019]",
   Diambil: "bg-[#198929] text-white",
+  Dibatalkan: "bg-red-100 text-red-800",
 };
 
 export default async function ServicePage({

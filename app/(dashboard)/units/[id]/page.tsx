@@ -6,8 +6,7 @@ import { UpgradeForm } from "./upgrade-form";
 import { DelistButton, ReactivateButton } from "./delist-form";
 import { DowngradePartButton } from "./downgrade-part-button";
 import { EditSpecButton } from "./edit-spec-button";
-import { PhotoUploadForm } from "./photo-upload";
-import { PhotoGallery } from "./photo-gallery";
+import { PhotoSetManager } from "./photo-set-manager";
 import { SpecHistory } from "./spec-history";
 import { loadUnitDetailData } from "./unit-detail-data";
 
@@ -37,14 +36,14 @@ export default async function UnitDetailPage({ params }: { params: Promise<{ id:
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <p className="font-mono text-sm font-bold text-amber-400">{unit.id_unit}</p>
-                <h1 className="mt-2 text-3xl font-black tracking-tight sm:text-4xl">{unit.brand} {unit.model}</h1>
+                <h1 className="mt-2 text-3xl font-black tracking-tight sm:text-4xl">{unit.judul ?? `${unit.brand} ${unit.model ?? ""}`.trim()}</h1>
                 <p className="mt-3 text-stone-400">Serial: {unit.serial_number ?? "-"}</p>
               </div>
               <span className="rounded-full bg-white px-3 py-1 text-sm font-black text-stone-950">{unit.status}</span>
             </div>
             <div className="mt-8 grid gap-5 border-t border-stone-800 pt-6 sm:grid-cols-2 xl:grid-cols-4">
-              <div><p className="text-xs font-bold uppercase text-stone-500">Modal awal</p><p className="mt-1 text-lg font-black">{formatCurrency(unit.modal_awal)}</p></div>
-              <div><p className="text-xs font-bold uppercase text-stone-500">Total modal</p><p className="mt-1 text-lg font-black text-amber-400">{formatCurrency(unit.total_modal)}</p></div>
+              <div><p className="text-xs font-bold uppercase text-stone-500">Modal awal</p><p className="mt-1 text-lg font-black">{unit.jenis_unit === "Reseller" ? "—" : formatCurrency(unit.modal_awal as number | string)}</p></div>
+              <div><p className="text-xs font-bold uppercase text-stone-500">Total modal</p><p className="mt-1 text-lg font-black text-amber-400">{unit.jenis_unit === "Reseller" ? "—" : formatCurrency(unit.total_modal as number | string)}</p></div>
               <div><p className="text-xs font-bold uppercase text-stone-500">Tanggal masuk</p><p className="mt-1 text-lg font-black">{formatDate(unit.tanggal_masuk)}</p></div>
               <div><p className="text-xs font-bold uppercase text-stone-500">Harga listing</p><p className="mt-1 text-lg font-black">{unit.harga_listing ? formatCurrency(unit.harga_listing) : "-"}</p></div>
             </div>
@@ -82,8 +81,7 @@ export default async function UnitDetailPage({ params }: { params: Promise<{ id:
 
           {warnings.length > 0 && warnings.map((w, i) => <p key={i} className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800" role="alert">{w}</p>)}
 
-          {unit.foto_url && unit.foto_url.length > 0 && <PhotoGallery id={unit.id_unit} fotoUrl={unit.foto_url} canDelete={isAdmin} />}
-          {isAdmin && unit.status !== "Delisted" && <PhotoUploadForm id={unit.id_unit} currentCount={unit.foto_url?.length ?? 0} />}
+          <PhotoSetManager unitId={unit.id_unit} sets={unit.photo_sets} canManage={isAdmin} unitStatus={unit.status} />
 
           <section className="rounded-2xl border border-stone-200 bg-white p-6">
             <div className="flex items-center justify-between gap-4">
@@ -91,7 +89,7 @@ export default async function UnitDetailPage({ params }: { params: Promise<{ id:
                 <p className="text-xs font-bold uppercase tracking-[0.18em] text-amber-700">Spesifikasi</p>
                 <h2 className="mt-1 text-2xl font-black">Spek & Kondisi</h2>
               </div>
-              {isAdmin && unit.status !== "Delisted" && <EditSpecButton unit={{ id_unit: unit.id_unit, brand: unit.brand, model: unit.model, spek_saat_ini: unit.spek_saat_ini, kondisi_fisik: unit.kondisi_fisik, kondisi_fungsi: unit.kondisi_fungsi }} />}
+              {isAdmin && unit.status !== "Delisted" && unit.jenis_unit !== "Reseller" && <EditSpecButton unit={{ id_unit: unit.id_unit, brand: unit.brand, model: unit.model, judul: unit.judul ?? null, spek_saat_ini: unit.spek_saat_ini, kondisi_fisik: unit.kondisi_fisik, kondisi_fungsi: unit.kondisi_fungsi, modal_awal: Number(unit.modal_awal ?? 0), total_modal: Number(unit.total_modal ?? 0), status: unit.status }} />}
             </div>
             <div className="mt-5 grid gap-4 sm:grid-cols-2">
               <div><p className="text-xs font-bold uppercase text-stone-400">Spesifikasi saat ini</p><p className="mt-2 whitespace-pre-wrap font-medium text-stone-800">{unit.spek_saat_ini ?? "-"}</p></div>

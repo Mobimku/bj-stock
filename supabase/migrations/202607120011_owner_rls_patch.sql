@@ -220,6 +220,10 @@ end;
 $$;
 
 -- delist_unit — admin + owner (was: admin only)
+-- Replaying the chain from scratch hits 42P13 ("cannot change name of input parameter
+-- \"p_alasan\"") because 010 renamed arguments. Drop the old signature first so a fresh
+-- replay (supabase db reset) and a linear push both succeed.
+drop function if exists public.delist_unit(text, text, text);
 create or replace function public.delist_unit(
   p_id_unit text,
   p_jenis text,

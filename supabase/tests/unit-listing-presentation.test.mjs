@@ -1,13 +1,44 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { buildUnitListRows } from "../../lib/validation/unit.ts";
 
 const pageUrl = new URL("../../app/(dashboard)/units/page.tsx", import.meta.url);
 const pageSource = await readFile(pageUrl, "utf8");
+const validationSource = await readFile(new URL("../../lib/validation/unit.ts", import.meta.url), "utf8");
+const dashboardSource = await readFile(new URL("../../app/(dashboard)/dashboard/page.tsx", import.meta.url), "utf8");
+
+// --- Canonical status contract: mixed ordinary, reserved, and delisted rows remain parseable ---
+const mixedRows = ["Masuk", "Dipesan", "Delisted"].map((status, index) => ({
+  id_unit: `BJ-TEST-2608-00${index + 1}`,
+  brand: "Lenovo",
+  model: "ThinkPad",
+  status,
+  total_modal: 1000000,
+  harga_listing: null,
+  tanggal_masuk: "2026-08-01",
+  created_at: "2026-08-01T00:00:00.000Z",
+}));
+const parsedRows = buildUnitListRows(mixedRows, []);
+assert.deepEqual(parsedRows.map((row) => row.status), ["Masuk", "Dipesan", "Delisted"]);
+for (const status of ["Masuk", "QC", "Ready", "Listed", "Dipesan", "Terjual", "Selesai", "Delisted"]) {
+  assert.match(validationSource, new RegExp(`\\"${status}\\"`), `unit validation must accept ${status}`);
+}
+assert.match(pageSource, /Dipesan/);
+assert.match(pageSource, /Delisted/);
+assert.match(pageSource, /Dipesan: "bg-orange-100 text-orange-800"/);
+assert.match(pageSource, /Delisted: "bg-red-100 text-red-800"/);
+assert.match(dashboardSource, /Dipesan:/);
+assert.match(dashboardSource, /Delisted:/);
+assert.match(pageSource, /Tanggal masuk/);
+assert.doesNotMatch(pageSource, />Masuk \{formatDate\(unit\.tanggal_masuk\)\}</);
 
 // --- Select fields: approved listing contract must be fetched ---
-for (const field of ["harga_listing", "foto_url", "created_at"]) {
+for (const field of ["harga_listing", "created_at"]) {
   assert.match(pageSource, new RegExp(`\\b${field}\\b`), `units page must select ${field}`);
 }
+assert.match(pageSource, /unit_photo_sets/);
+assert.match(pageSource, /selected_photo_url/);
+assert.doesNotMatch(pageSource, /\bfoto_url\b/);
 
 // --- Sort values owned by the results toolbar ---
 for (const sort of ["newest", "oldest", "price_asc", "price_desc", "az"]) {

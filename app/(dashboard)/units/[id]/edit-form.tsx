@@ -7,9 +7,13 @@ type SpecData = {
   id_unit: string;
   brand: string;
   model: string | null;
+  judul: string | null;
   spek_saat_ini: string | null;
   kondisi_fisik: string | null;
   kondisi_fungsi: string | null;
+  modal_awal: number;
+  total_modal: number;
+  status: string;
 };
 
 type Props = {
@@ -20,6 +24,15 @@ type Props = {
 
 const fieldClass =
   "mt-2 w-full rounded-xl border border-stone-300 bg-white px-4 py-3 text-base text-stone-900 outline-none focus:border-amber-500";
+
+// Modal correction is finance-relevant: only active stock units are eligible (mirrors RPC rule).
+function modalEditable(status: string) {
+  return !["Terjual", "Selesai", "Delisted"].includes(status);
+}
+
+function formatRupiah(value: number) {
+  return `Rp${Number(value).toLocaleString("id-ID")}`;
+}
 
 function lockBackgroundScroll() {
   const body = document.body;
@@ -61,6 +74,7 @@ export function EditUnitForm({ unit, open, onClose }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const [modalValue, setModalValue] = useState(String(unit.modal_awal));
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -78,6 +92,10 @@ export function EditUnitForm({ unit, open, onClose }: Props) {
     };
   }, [open]);
 
+  useEffect(() => {
+    setModalValue(String(unit.modal_awal));
+  }, [unit.modal_awal]);
+
   function handleClose() {
     setError("");
     unlockBackgroundScroll();
@@ -89,17 +107,31 @@ export function EditUnitForm({ unit, open, onClose }: Props) {
     const form = event.currentTarget;
     const data = new FormData(form);
 
-    const payload: Record<string, string | null> = {};
+    const payload: Record<string, string | null | number> = {};
     const brand = (data.get("brand") as string | null)?.trim() ?? "";
     if (brand) payload.brand = brand;
     const model = (data.get("model") as string | null)?.trim() ?? "";
     payload.model = model || null;
+    const judul = (data.get("judul") as string | null)?.trim() ?? "";
+    payload.judul = judul || null;
     const spek = (data.get("spek_saat_ini") as string | null)?.trim() ?? "";
     payload.spek_saat_ini = spek || null;
     const kf = data.get("kondisi_fisik") as string | null;
     if (kf) payload.kondisi_fisik = kf;
     const kondisiFungsi = (data.get("kondisi_fungsi") as string | null)?.trim() ?? "";
     payload.kondisi_fungsi = kondisiFungsi || null;
+
+    // modal_awal → server corrects via atomic RPC (finance + audit). Send only when changed.
+    if (modalEditable(unit.status)) {
+      const modalNum = Number(String(data.get("modal_awal") ?? "").replace(/[^\d]/g, ""));
+      if (!Number.isFinite(modalNum) || modalNum <= 0) {
+        setError("Modal harus angka lebih dari 0.");
+        return;
+      }
+      if (modalNum !== unit.modal_awal) {
+        payload.modal_awal = modalNum;
+      }
+    }
 
     setPending(true);
     setError("");
@@ -123,6 +155,10 @@ export function EditUnitForm({ unit, open, onClose }: Props) {
     }
   }
 
+  const canEditModal = modalEditable(unit.status);
+  const modalChanged = Number(modalValue.replace(/[^\d]/g, "")) !== unit.modal_awal;
+  const upgradeTotal = unit.total_modal - unit.modal_awal;
+
   return (
     <dialog
       ref={dialogRef}
@@ -135,7 +171,7 @@ export function EditUnitForm({ unit, open, onClose }: Props) {
       <div className="absolute inset-0 bg-black/60" aria-hidden />
 
       <form
-        className="relative z-10 flex max-h-[min(92dvh,40rem)] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:mx-4 sm:rounded-2xl"
+        className="relative z-10 flex max-h-[min(92dvh,44rem)] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:mx-4 sm:rounded-2xl"
         onSubmit={submit}
         onClick={(e) => e.stopPropagation()}
       >
@@ -152,11 +188,25 @@ export function EditUnitForm({ unit, open, onClose }: Props) {
             </button>
           </div>
           <p className="mt-1 text-sm text-stone-500">
-            Brand & model bisa dikoreksi (typo). ID unit ({unit.id_unit}) tidak berubah. Spek awal tetap snapshot create.
+            Judul, modal, spek & kondisi bisa dikoreksi. ID unit ({unit.id_unit}) tidak berubah.
           </p>
         </div>
 
         <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6">
+          <label className="block text-sm font-bold text-stone-700">
+            Judul unit
+            <input
+              className={fieldClass}
+              name="judul"
+              defaultValue={unit.judul ?? ""}
+              placeholder={`${unit.brand} ${unit.model ?? ""}`.trim()}
+              maxLength={120}
+            />
+            <span className="mt-1 block text-xs font-normal text-stone-500">
+              Kosongkan untuk memakai judul otomatis (brand + model). Tampil di katalog.
+            </span>
+          </label>
+
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block text-sm font-bold text-stone-700">
               Brand
@@ -179,13 +229,36 @@ export function EditUnitForm({ unit, open, onClose }: Props) {
               />
             </label>
           </div>
+
+          <label className="block text-sm font-bold text-stone-700">
+            Modal awal (harga beli)
+            <input
+              className={`${fieldClass} ${canEditModal ? "" : "cursor-not-allowed bg-stone-100 text-stone-500"}`}
+              name="modal_awal"
+              inputMode="numeric"
+              value={modalValue}
+              onChange={(e) => setModalValue(e.target.value)}
+              disabled={!canEditModal}
+            />
+            <span className="mt-1 block text-xs font-normal text-stone-500">
+              {canEditModal
+                ? `Sekarang ${formatRupiah(unit.modal_awal)}${upgradeTotal > 0 ? ` + upgrade ${formatRupiah(upgradeTotal)} = total modal ${formatRupiah(unit.total_modal)}` : ""}. Perubahan otomatis mencatat selisih di Finance + audit log.`
+                : `Modal tidak dapat diubah untuk unit berstatus ${unit.status}.`}
+            </span>
+          </label>
+          {canEditModal && modalChanged && (
+            <p className="-mt-2 rounded-xl bg-amber-50 px-4 py-3 text-xs font-bold text-amber-800" role="status">
+              ⚠️ Modal akan diubah {formatRupiah(unit.modal_awal)} → {formatRupiah(Number(modalValue.replace(/[^\d]/g, "")) || 0)}. Selisih otomatis tercatat di Finance.
+            </p>
+          )}
+
           <label className="block text-sm font-bold text-stone-700">
             Spesifikasi saat ini
             <textarea
               className={fieldClass}
               name="spek_saat_ini"
               defaultValue={unit.spek_saat_ini ?? ""}
-              rows={4}
+              rows={3}
               maxLength={2000}
             />
           </label>
@@ -208,7 +281,7 @@ export function EditUnitForm({ unit, open, onClose }: Props) {
               className={fieldClass}
               name="kondisi_fungsi"
               defaultValue={unit.kondisi_fungsi ?? ""}
-              rows={4}
+              rows={3}
               maxLength={2000}
             />
           </label>

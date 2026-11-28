@@ -50,6 +50,9 @@ export const serviceOrderSchema = z
     }
   });
 
+export const serviceWorkflowStatuses = ["Diterima", "Diagnosa", "Dikerjakan", "Selesai", "Diambil"] as const;
+export const serviceReadStatuses = [...serviceWorkflowStatuses, "Dibatalkan"] as const;
+
 export const serviceStatusSchema = z.object({
   targetStatus: z.enum(["Diagnosa", "Dikerjakan", "Selesai", "Diambil"]),
   diagnosis: optionalText(2000),
@@ -61,6 +64,12 @@ export const serviceStatusSchema = z.object({
 export const servicePartSchema = z.object({
   partId: z.string().trim().min(1).max(100),
   date: z.iso.date(),
+});
+
+export const cancelServiceSchema = z.object({
+  reason: z.string().trim().min(1, "Alasan pembatalan wajib diisi.").max(500, "Alasan pembatalan maksimal 500 karakter."),
+  idempotencyKey: z.string().uuid("Kunci idempotensi tidak valid."),
+  partsReturned: z.boolean(),
 });
 
 export const serviceIdSchema = z.string().regex(/^SVC-\d{4}-\d{3}$/, "ID servis tidak valid.");

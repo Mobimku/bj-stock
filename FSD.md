@@ -45,7 +45,8 @@ Terjual → QC (Warranty Replacement, F-WRT-04)
 - `Dibatalkan` dan `Hangus` adalah status pada tabel `reservations`, bukan status unit. Setelah refund/forfeit, status unit kembali ke `previous_status` (`Ready`/`Listed`).
 - `Terjual` hanya bisa dicapai melalui proses Sales (F-SLS-01) atau completion reservasi (F-RSV-02), tidak diubah manual.
 - `Selesai` ditandai setelah masa garansi berakhir tanpa klaim aktif.
-- Transisi ke `Listed` **wajib** mengisi `harga_listing` (angka yang dipasang di konten/marketplace) — sistem menolak transisi ke `Listed` kalau field ini kosong. `harga_listing` bisa diedit ulang selama unit masih berstatus `Listed` (mis. repricing), tapi begitu status pindah ke `Terjual`, nilainya jadi riwayat statis (tidak berubah lagi).
+- Transisi baru ke `Listed` **wajib** mengisi `harga_listing` dan selected photo set lengkap dengan tepat 4 foto. Unit legacy `Listed` dengan 1 sampai 3 foto tetap grandfathered dan dikembalikan dengan selected photos `null` atau placeholder sambil menunggu remediation. `harga_listing` bisa diedit ulang selama unit masih berstatus `Listed`.
+- Setelah unit `Listed`, selected set tidak boleh dihapus, dikosongkan, atau dibuat tidak lengkap. Admin/Owner tetap dapat mengelola set non-selected pada semua status unit, termasuk `Dipesan`, `Terjual`, `Selesai`, dan `Delisted`.
 
 **F-STK-04 — Delisting Unit**
 Unit yang sudah masuk inventaris tidak pernah dihapus dari sistem (menjaga integritas jurnal finance, riwayat upgrade, dan QR code yang sudah dicetak). Sebagai gantinya, admin dapat menandai unit sebagai `Delisted` — dikeluarkan dari stok aktif tanpa menghilangkan jejak audit.
@@ -78,13 +79,15 @@ Unit yang sudah masuk inventaris tidak pernah dihapus dari sistem (menjaga integ
 - Jika sebelumnya ada reversal finance (retur supplier), reactivate membuat transaksi `Pembelian Unit` baru (kas keluar kembali) agar saldo finance konsisten.
 
 **F-STK-05 — Galeri Foto Unit & Lightbox**
-Setelah unit dibuat (F-STK-01), admin dapat menambah/menghapus foto unit dari halaman detail unit. Foto tidak wajib saat create; unit bisa dibuat dulu tanpa foto, lalu foto ditambahkan kapan saja selama unit belum berstatus `Terjual` (clamping status: upload di-disable bila unit `Delisted`).
+Foto dikelola sebagai beberapa set normalisasi pada `unit_photo_sets` dan `unit_photos`. `units.foto_url` hanya legacy compatibility, tidak canonical dan tidak menjadi fallback katalog. Foto tidak wajib saat create. Admin/Owner dapat membuat set, upload, replace, memilih tepat satu set lengkap, dan menghapus set non-selected. Teknisi hanya read-only.
 
 **Constraint foto:**
-- Maksimal 4 foto per unit.
-- Maksimal 5 MB per file; tipe: JPG, PNG, WebP.
-- Upload lewat signed URL flow (lihat `SPEC.md` §3.2): client minta signed URL ke API → PUT langsung ke Supabase Storage → PUT commit path ke API.
-- Path di Storage: `${id_unit}/${uuid}.<ext>`.
+- Set berisi posisi 1 sampai 4, tepat 4 foto untuk dipilih. Jumlah set tidak dibatasi.
+- Unit `Listed` baru wajib memiliki selected set lengkap. Legacy `Listed` dengan 1 sampai 3 foto tetap tampil di katalog dengan selected photos `null` atau placeholder; URL legacy tidak dipublikasikan dan unit masuk remediation.
+- Maksimal 5 MB per file; tipe JPG, PNG, WebP.
+- Upload signed URL, lalu verifikasi metadata object dan commit melalui RPC. Path `${id_unit}/${id_set}/${position}-${random}.<ext>`.
+- Replacement database atomik, cleanup object lama di Storage non-ACID dan dapat pending/retry.
+- Non-selected set tidak dikirim read model katalog, tetapi URL publik yang sudah diketahui tetap readable sampai object dihapus.
 
 **Tampilan galeri (`/units/[id]`):**
 - Grid 2-kolom mobile, 3-kolom desktop. Aspect ratio thumb 4:3, `object-cover`.
@@ -92,10 +95,10 @@ Setelah unit dibuat (F-STK-01), admin dapat menambah/menghapus foto unit dari ha
 - Teknisi/user non-admin: gallery read-only tanpa tombol hapus. Lightbox tetap bisa dibuka.
 - Klik thumb → lightbox (native `<dialog>` full-viewport, full-size image `object-contain` tidak di-crop, indikator posisi "1/4", navigasi prev/next button + keyboard ←/→, tutup via Esc / klik backdrop / tombol ✕).
 
-**Alur hapus foto (admin):**
-1. Klik tombol hapus di thumb → konfirmasi `confirm("Hapus foto ini?")`.
-2. Client `DELETE /api/units/[id]/photos` dengan body `{ url }` → server hapus file Storage + update `units.foto_url` (set ke `null` jika array kosong).
-3. `router.refresh()`.
+**Alur hapus set foto (Admin/Owner):**
+1. Klik hapus pada set non-selected → konfirmasi `confirm("Hapus set foto ini?")`.
+2. Client `DELETE /api/units/[id]/photos` dengan body `{ setId }` → server menghapus object Storage set tersebut, mempertahankan metadata bila cleanup gagal, dan mengembalikan status retry/pending sampai cleanup selesai; setelah cleanup berhasil, RPC menghapus metadata canonical.
+3. `router.refresh()`. `units.foto_url` tidak diperbarui dan tidak dipakai sebagai fallback.
 
 **F-STK-06 — Edit Spek & Kondisi + Riwayat Perubahan**
 Setelah unit dibuat (F-STK-01), admin bisa mengupdate spesifikasi yang berubah seiring waktu (mis. RAM di-upgrade fisik tetapi spek tertulis belum diperbarui, kondisi fisik turun karena pakai, kondisi fungsi berubah). Audit trail perubahan disimpan di `unit_spec_history`.
@@ -497,15 +500,17 @@ Diterima → Diagnosa → Dikerjakan → Selesai → Diambil
 **Keputusan scope** (dikonfirmasi Owner): hanya katalog di situs sendiri. Integrasi WhatsApp Catalog (Meta Commerce), Instagram auto-post, dan Facebook Marketplace **ditunda**, bukan bagian fase ini (lihat `BRD.md` §3). Alasan teknis: WhatsApp Catalog & Instagram butuh setup Meta Business Manager + verifikasi bisnis; Facebook Marketplace API auto-post malah tidak tersedia untuk developer umum (hanya partner commerce yang di-approve khusus oleh Meta).
 
 **F-CAT-01 — Halaman Katalog (`/katalog`, publik, tanpa login)**
-1. Menampilkan grid unit dengan `status = 'Listed'` **dan** `harga_listing is not null`. Unit `Ready` tanpa `harga_listing`, unit `Delisted`, atau status lain, tidak muncul.
-2. Tiap kartu: foto utama (elemen pertama `foto_url[]`), brand, model, `spek_saat_ini` satu baris, dan `harga_listing`. Grade tidak ditampilkan di katalog publik dan tidak dikembalikan RPC publik; data `kondisi_fisik` internal tetap utuh.
+1. Menampilkan grid unit dengan `status = 'Listed'` dan `harga_listing is not null`. Unit Listed dengan selected photo set canonical lengkap menampilkan empat foto; unit legacy Listed dengan 1 sampai 3 foto tetap dikembalikan untuk katalog dengan selected photos `null` atau placeholder, sambil tetap masuk remediation internal.
+2. RPC publik tetap mengembalikan kolom compatibility `foto_url text[]`, namun nilainya hanya berasal dari selected set posisi 1 sampai 4. `units.foto_url` legacy tidak dipakai sebagai fallback.
+3. Tiap kartu: foto utama, brand, model, `spek_saat_ini` satu baris, dan `harga_listing`. Grade tidak ditampilkan di katalog publik dan tidak dikembalikan RPC publik.
 3. **Tidak menampilkan** `modal_awal`, `total_modal`, `serial_number` — perluasan eksplisit dari BR-05 (customer publik tidak pernah melihat data internal) ke konteks katalog.
 4. Halaman ini tidak memakai sidebar/nav admin (pola sama seperti `/s/[id_servis]`, berdiri sendiri, tidak butuh auth).
 5. Data di-refresh berkala (revalidate tiap 30–60 detik), bukan realtime — perubahan status/harga unit tidak sesering itu.
 6. **Filter harga** tampil sebagai chip langsung: Semua harga, < Rp2 juta, Rp2–5 juta (inklusif), dan > Rp5 juta. **Urutan** dibuka lewat bottom sheet (`<dialog>` native): Termurah, Termahal, Terbaru, Terlama. Pilihan filter/sort saling dipertahankan di query URL dan tidak memakai horizontal scroll.
 
 **F-CAT-02 — Halaman Detail Unit (`/katalog/[id_unit]`, publik)**
-1. Foto lebih lengkap (galeri dari seluruh `foto_url[]`), spek detail (`spek_saat_ini`), kondisi fungsi, dan `harga_listing`. Grade/kondisi fisik internal tidak ditampilkan.
+1. Foto lebih lengkap hanya dari selected set canonical lengkap, melalui compatibility `foto_url[]`; set non-selected dan URL legacy tidak ditautkan. Jika tidak ada selected set lengkap, detail tidak menampilkan foto katalog.
+2. Spek detail (`spek_saat_ini`), kondisi fungsi, dan `harga_listing` ditampilkan. Grade/kondisi fisik internal tidak ditampilkan.
 2. **Catatan data penting**: `spek_saat_ini` adalah **satu kolom teks bebas** (bukan kolom Processor/RAM/Storage/Layar terpisah — lihat `SPEC.md` §3, tabel `units`). Tampilkan sebagai satu blok teks apa adanya hasil input admin, **jangan** di-parse jadi baris tabel per-komponen seakan-akan itu field terstruktur berbeda.
 3. Di halaman grid (F-CAT-01), tampilkan `spek_saat_ini` sebagai **satu baris teks** (truncated dengan ellipsis kalau kepanjangan) — **jangan** split by koma jadi beberapa chip terpisah. Selain berisiko keliatan seolah field terstruktur (kebalik dari poin 2), splitting itu juga rapuh — bergantung admin konsisten pakai koma sebagai pemisah saat input, yang tidak dijamin.
 4. Tombol "Hubungi via WhatsApp" — link `wa.me/<store_whatsapp_number>?text=<pesan pre-filled menyebut id_unit dan brand/model>`. Nomor WA toko diambil dari `app_settings.store_whatsapp_number`; setting kosong menghasilkan tombol disabled.

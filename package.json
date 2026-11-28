@@ -7,7 +7,11 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
-    "test:db": "node supabase/tests/initial-migration.test.mjs && node supabase/tests/catalog-analytics.test.mjs && node supabase/tests/catalog-presentation.test.mjs && node supabase/tests/warranty-replacement.test.mjs && node supabase/tests/warranty-replacement-validation.test.mjs && node supabase/tests/finalization-lock-order.test.mjs && node supabase/tests/sale-unit-test.test.mjs && node supabase/tests/migration-reconciliation.test.mjs && node supabase/tests/release-blockers.test.mjs && node supabase/tests/app-settings-contract.test.mjs && node --experimental-strip-types supabase/tests/report-exports.test.mjs && npm run test:reservation",
+    "test:unit-listing": "node --experimental-strip-types supabase/tests/unit-listing-presentation.test.mjs",
+    "test:catalog-photo-sets": "node supabase/tests/catalog-public-photo-set-rendering.test.mjs && node supabase/tests/catalog-selected-photo-set.test.mjs && node supabase/tests/unit-photo-optimization.test.mjs",
+    "test:service-cancel": "node supabase/tests/service-cancellation.test.mjs",
+    "test:service-cancel-ui": "node --experimental-strip-types supabase/tests/service-cancellation-ui-contract.test.mjs",
+    "test:db": "node supabase/tests/initial-migration.test.mjs && node supabase/tests/delist-owner-regression.test.mjs && node supabase/tests/catalog-analytics.test.mjs && node supabase/tests/catalog-presentation.test.mjs && node supabase/tests/warranty-replacement.test.mjs && node supabase/tests/warranty-replacement-validation.test.mjs && node supabase/tests/finalization-lock-order.test.mjs && node supabase/tests/sale-unit-test.test.mjs && node supabase/tests/resale-after-release.test.mjs && node supabase/tests/migration-reconciliation.test.mjs && node supabase/tests/release-blockers.test.mjs && node supabase/tests/app-settings-contract.test.mjs && node --experimental-strip-types supabase/tests/report-exports.test.mjs && npm run test:reservation",
     "test:reservation": "node supabase/tests/reservation-create.test.mjs && node supabase/tests/reservation-complete.test.mjs && node supabase/tests/reservation-resolve.test.mjs && node supabase/tests/reservation-guards.test.mjs && node supabase/tests/reservation-customer-contract.test.mjs && node supabase/tests/reservation-migration-transition.test.mjs && node supabase/tests/reservation-idempotency-contract.test.mjs && node supabase/tests/reservation-rpc-security.test.mjs && node supabase/tests/reservation-flow-regression.test.mjs && node supabase/tests/sales-reservation-layout.test.mjs"
   },
   "dependencies": {
@@ -36,6 +40,12 @@
     "tailwindcss": "latest"
   },
   "pnpm": {
-    "onlyBuiltDependencies": ["sharp", "unrs-resolver", "eslint", "eslint-config-next"]
-  }
+    "onlyBuiltDependencies": [
+      "sharp",
+      "unrs-resolver",
+      "eslint",
+      "eslint-config-next"
+    ]
+  },
+  "packageManager": "pnpm@10.15.0+sha512.486ebc259d3e999a4e8691ce03b5cac4a71cbeca39372a9b762cb500cfdf0873e2cb16abe3d951b1ee2cf012503f027b98b6584e4df22524e0c7450d9ec7aa7b"
 }

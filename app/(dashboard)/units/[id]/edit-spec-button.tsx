@@ -7,9 +7,13 @@ type SpecData = {
   id_unit: string;
   brand: string;
   model: string | null;
+  judul: string | null;
   spek_saat_ini: string | null;
   kondisi_fisik: string | null;
   kondisi_fungsi: string | null;
+  modal_awal: number;
+  total_modal: number;
+  status: string;
 };
 
 export function EditSpecButton({ unit }: { unit: SpecData }) {
